@@ -18,6 +18,11 @@ const TYPES = {
   docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', magic: [0x50, 0x4b, 0x03, 0x04] },
   ods: { mime: 'application/vnd.oasis.opendocument.spreadsheet', magic: [0x50, 0x4b, 0x03, 0x04] },
   csv: { mime: 'text/csv', text: true }, txt: { mime: 'text/plain', text: true }, json: { mime: 'application/json', text: true },
+  // 收件匣常見的舊版 Office 與壓縮檔（OLE 複合文件／ZIP）
+  xls: { mime: 'application/vnd.ms-excel', magic: [0xd0, 0xcf, 0x11, 0xe0] }, doc: { mime: 'application/msword', magic: [0xd0, 0xcf, 0x11, 0xe0] },
+  ppt: { mime: 'application/vnd.ms-powerpoint', magic: [0xd0, 0xcf, 0x11, 0xe0] },
+  pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', magic: [0x50, 0x4b, 0x03, 0x04] },
+  zip: { mime: 'application/zip', magic: [0x50, 0x4b, 0x03, 0x04] }, md: { mime: 'text/markdown', text: true },
 };
 export const MAX_BYTES = Number(process.env.EVIDENCE_MAX_BYTES || 25 * 1024 * 1024);
 
@@ -25,7 +30,7 @@ function ext(name) { return String(name || '').toLowerCase().split('.').pop(); }
 
 export function checkFile(filename, data) {
   const e = ext(filename); const t = TYPES[e];
-  if (!t) throw bad(`不接受 .${e} 檔（可上傳 PDF、圖片、Excel、ODS、CSV、Word）`);
+  if (!t) throw bad(`不接受 .${e} 檔（可上傳 PDF、圖片、Excel、ODS、CSV、Word、PowerPoint、ZIP）`);
   if (data.length > MAX_BYTES) throw new HttpError(413, `檔案超過 ${Math.round(MAX_BYTES / 1048576)} MB`);
   if (!data.length) throw bad('檔案是空的');
   if (t.magic && !t.magic.every((b, i) => data[i] === b)) throw bad('檔案內容與副檔名不符');

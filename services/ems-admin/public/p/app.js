@@ -16,7 +16,7 @@ import * as measures from './pages/measures.js';
 const NAV = [
   ['首頁', [['#/', '🏠 我的工作台', 'view.internal'], ['#/feedback', '🌱 我的盤點成果與引用']]],
   ['油水電氣盤點管理', [['#/assets', '📋 標的台帳', 'view.internal'], ['#/collect', '📱 現場盤點', 'obs.write'], ['#/sources', '🔎 資料來源與追查', 'view.internal'],
-    ['#/imports', '📥 匯入／辨識／介接', 'import.write'], ['#/observations', '📈 數據檢視與版本', 'view.internal'], ['#/evidence', '🗂 佐證文件庫', 'view.internal']]],
+    ['#/imports', '📥 匯入／辨識／介接', 'import.write'], ['#/observations', '📈 數據檢視與版本', 'view.internal'], ['#/evidence', '🗂 佐證文件庫', 'view.internal'], ['#/inbox', '📮 資料收件匣', 'obs.write']]],
   ['數據品質中心', [['#/quality/runs', '✅ 檢核規則與結果', 'view.internal'], ['#/quality/cases', '⚖️ 差異案件', 'view.internal'],
     ['#/quality/review', '🖊 待審核採用值', 'decision.review'], ['#/datasets', '🔒 資料集與定版', 'view.internal']]],
   ['報告與成果', [['#/reports', '📑 報告案件', 'view.internal'], ['#/indicators', '🧮 排放量與營運指標', 'view.internal'], ['#/ghg', '🌍 溫室氣體盤查設定', 'view.internal'], ['#/measures', '💡 節約能源措施', 'view.internal']]],

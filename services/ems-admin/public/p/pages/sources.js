@@ -6,6 +6,7 @@ export function register() {
   route('/sources', sources, { title: '資料來源與追查' });
   route('/sources/search/:id', searchDetail, { title: '來源追查' });
   route('/evidence', evidence, { title: '佐證文件庫' });
+  route('/inbox', inbox, { title: '資料收件匣' });
 }
 
 const ST = { open: ['待處理', 'todo'], asking: ['詢問中', 'info'], referred: ['已轉介', 'info'], escalated: ['已移交統籌', 'warn'], found: ['已找到', 'ok'], closed: ['已結案', ''] };
@@ -152,4 +153,56 @@ async function evidence(_, qy) {
         { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
         { label: '', render: (e) => (can('obs.write', e.org_id) ? action('等級', () => formModal('調整機敏等級', [{ key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) },
           { key: 'note', label: '說明' }], e, async (v) => { await patch(`evidence/${e.id}`, v); toast('已更新'); render(); })) : '') }], rows, { empty: '沒有佐證' })));
+}
+
+// ── 資料收件匣：一次丟多個檔案進來，只收不解析；之後再整理進系統 ──
+const INB = { pending: ['待整理', 'todo'], done: ['已整理', 'ok'], skipped: ['不需整理', ''] };
+const INB_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.xlsx,.xls,.ods,.csv,.docx,.doc,.pptx,.ppt,.txt,.md,.json,.zip';
+async function inbox(_, qy) {
+  const orgId = needOrg();
+  const status = qy.status || 'pending';
+  const rows = await get('inbox', { orgId, status: status === 'all' ? undefined : status });
+  const noteIn = h('input', { type: 'text', placeholder: '這批是什麼（選填）：例如「802 2025 年電費單」「803 冷氣維修單」', 'aria-label': '這批檔案的說明' });
+  const fileIn = h('input', { type: 'file', multiple: true, accept: INB_ACCEPT, class: 'pf-hidden', onchange: (e) => send([...e.target.files]) });
+  const log = h('ul', { class: 'pf-inbox-log' });
+  let busy = false;
+  async function send(files) {
+    if (busy || !files.length) return;
+    busy = true; drop.classList.add('busy');
+    const batch = `inb_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    let ok = 0; let dup = 0; let bad = 0;
+    for (const [i, f] of files.entries()) {
+      const li = h('li', `${i + 1}／${files.length}　${f.name}　上傳中…`); log.prepend(li);
+      try {
+        const r = await upload('inbox', { orgId, note: noteIn.value.trim() || undefined, batch }, f);
+        const x = r.files[0] || {};
+        if (x.error) { bad++; li.textContent = `✕ ${f.name}：${x.error}`; li.className = 'err'; }
+        else if (x.duplicate) { dup++; li.textContent = `＝ ${f.name}：同一份檔案已收過${x.status === 'pending' ? '' : `（${INB[x.status]?.[0] || x.status}）`}`; }
+        else { ok++; li.textContent = `✓ ${f.name}`; }
+      } catch (e) { bad++; li.textContent = `✕ ${f.name}：${e.message}`; li.className = 'err'; }
+    }
+    busy = false; drop.classList.remove('busy'); fileIn.value = '';
+    toast(`收下 ${ok} 個檔案${dup ? `，${dup} 個重複` : ''}${bad ? `，${bad} 個失敗` : ''}`, bad ? 'warn' : 'ok');
+    if (ok || dup) setTimeout(render, 600);
+  }
+  const drop = h('div', { class: 'pf-drop', tabindex: '0', role: 'button', 'aria-label': '選擇或拖放檔案',
+    onclick: () => fileIn.click(), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } },
+    ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
+    ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); send([...e.dataTransfer.files]); } },
+  h('b', '把檔案拖到這裡，或點一下選檔案'), h('span', { class: 'muted' }, '可一次選多個：PDF、照片、Excel、Word、PowerPoint、CSV、ZIP；每個檔案上限 25 MB'));
+  const mark = (e, st) => formModal(st === 'done' ? '標記為已整理' : '標記為不需整理', [{ key: 'result', label: st === 'done' ? '整理結果（匯入了什麼、到哪裡）' : '不需整理的原因', required: true, wide: true, type: 'textarea' },
+    ...(st === 'done' ? [{ key: 'kind', label: '佐證種類（選填，例：電費單、盤查報告書）' }] : [])], {}, async (v) => { await post(`inbox/${e.id}/status`, { status: st, ...v }); toast('已更新'); render(); });
+  const counts = Object.fromEntries(Object.keys(INB).map((k) => [k, null]));
+  return page('資料收件匣', { intro: '先把資料收進來就好，不用分類、不用填表。檔案原樣保存（同一份不會重複存）；之後再逐一整理進系統，整理完標「已整理」並寫下做了什麼。' },
+    can('obs.write') ? card('上傳到收件匣', h('div', { class: 'pf-inbox-note' }, h('label', '這批檔案的說明', noteIn)), drop, fileIn, log) : null,
+    card(null, tabs([['#/inbox?status=pending', '待整理'], ['#/inbox?status=done', '已整理'], ['#/inbox?status=skipped', '不需整理'], ['#/inbox?status=all', '全部']], `#/inbox?status=${status}`),
+      table([{ label: '檔案', render: (e) => h('a', { href: `/api/v1/evidence/${e.id}/file`, target: '_blank', rel: 'noopener' }, e.filename) },
+        { label: '說明', render: (e) => e.inbox_note || '—' }, { label: '狀態', render: (e) => chip(...(INB[e.inbox_status] || [e.inbox_status, ''])) },
+        { label: '整理結果', render: (e) => (e.inbox_result ? h('span', { title: `${e.done_by_name || ''} ${fmtDate(e.inbox_done_at)}` }, e.inbox_result) : '—') },
+        { label: '大小', num: true, render: (e) => `${Math.max(1, Math.round(e.size / 1024)).toLocaleString('zh-TW')} KB` },
+        { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
+        { label: '', render: (e) => (!can('obs.write', e.org_id) ? '' : e.inbox_status === 'pending'
+          ? h('span', { class: 'pf-actions-inline' }, action('已整理', () => mark(e, 'done')), action('不需整理', () => mark(e, 'skipped'), 'ghost'))
+          : action('改回待整理', async () => { await post(`inbox/${e.id}/status`, { status: 'pending' }); toast('已改回待整理'); render(); }, 'ghost')) }],
+      rows, { empty: status === 'pending' ? '目前沒有待整理的檔案' : '沒有檔案' })));
 }

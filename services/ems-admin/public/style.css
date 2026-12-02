@@ -1947,3 +1947,16 @@ button.mb-cell:hover, button.mb-head:hover, button.mb-env:hover { background: va
 .tv-table tr.tv-edit > td { padding: 0; background: var(--color-surface-3); white-space: normal; }
 .tv-edit .tv-form { position: sticky; left: 0; margin: var(--space-sm) 0; box-sizing: border-box; }
 .tv-sheet-grid { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
+
+/* 資料收件匣 */
+.pf-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 9rem; padding: var(--space-lg); text-align: center;
+  border: 2px dashed var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); cursor: pointer; }
+.pf-drop:hover, .pf-drop:focus-visible, .pf-drop.over { border-color: var(--color-primary); background: var(--color-primary-pale); }
+.pf-drop.busy { opacity: 0.6; pointer-events: none; }
+.pf-inbox-note { margin-bottom: var(--space-md); }
+.pf-inbox-note label { display: flex; flex-direction: column; gap: var(--space-2xs); }
+.pf-inbox-note input { width: 100%; }
+.pf-inbox-log { list-style: none; margin: var(--space-md) 0 0; padding: 0; max-height: 14rem; overflow: auto; font-size: var(--text-sm); }
+.pf-inbox-log li { padding: var(--space-2xs) 0; border-bottom: 1px solid var(--color-border-soft); overflow-wrap: anywhere; }
+.pf-inbox-log li.err { color: var(--color-alert-dark); }
+.pf-actions-inline { display: inline-flex; flex-wrap: wrap; gap: var(--space-xs); }

@@ -10,6 +10,7 @@ import * as users from './users.js';
 import * as A from './assets.js';
 import * as S from './sources.js';
 import * as E from './evidence.js';
+import * as INB from './inbox.js';
 import * as O from './observations.js';
 import * as I from './imports.js';
 import * as V from './validation.js';
@@ -41,9 +42,9 @@ const route = (method, path, summary, handler, opts = {}) => {
 const multipart = async (req, limit = E.MAX_BYTES + 1024 * 1024) => {
   const raw = await readRawBody(req, limit);
   const parts = parseMultipart(raw, req.headers['content-type']);
-  const fields = {}; let file = null;
-  for (const p of parts) { if (p.filename) file = p; else fields[p.name] = p.data.toString('utf8'); }
-  return { fields, file };
+  const fields = {}; let file = null; const files = [];
+  for (const p of parts) { if (p.filename) { file = p; files.push(p); } else fields[p.name] = p.data.toString('utf8'); }
+  return { fields, file, files };
 };
 const num = (v) => (v === undefined || v === '' ? undefined : Number(v));
 
@@ -194,6 +195,13 @@ route('POST', '/api/v1/evidence', '上傳佐證（multipart：file、orgId、con
   if (!file) throw bad('沒有檔案');
   return E.storeEvidence(ctx, { orgId: fields.orgId, filename: file.filename, data: file.data, confidentiality: fields.confidentiality || 'internal', kind: fields.kind, assetId: fields.assetId || null, sourceId: fields.sourceId || null, note: fields.note });
 }, { multipart: true });
+// ── 資料收件匣：一次上傳多個檔案，只收不解析 ──
+route('POST', '/api/v1/inbox', '收件匣上傳（multipart：一或多個 file、orgId、note、batch）', async (ctx, { req }) => {
+  const { fields, files } = await multipart(req, 95 * 1024 * 1024);
+  return INB.receive(ctx, { orgId: fields.orgId, files: files.filter((f) => f.filename), note: fields.note, batch: fields.batch, confidentiality: fields.confidentiality || 'internal' });
+}, { multipart: true });
+route('GET', '/api/v1/inbox', '收件匣清單（orgId、status＝pending|done|skipped）', (ctx, { query }) => INB.list(ctx, query));
+route('POST', '/api/v1/inbox/:id/status', '收件匣檔案標記整理結果（status、result、kind）', (ctx, { params, body }) => INB.setStatus(ctx, params.id, body));
 route('GET', '/api/v1/evidence', '佐證文件庫', (ctx, { query }) => E.listEvidence(ctx, query));
 route('PATCH', '/api/v1/evidence/:id', '修改佐證的機敏等級或說明', (ctx, { params, body }) => { E.updateEvidenceMeta(ctx, params.id, body); return { ok: true }; });
 route('GET', '/api/v1/evidence/:id/file', '下載原始佐證（留稽核）', async (ctx, { params, res, req }) => {

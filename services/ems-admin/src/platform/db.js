@@ -534,6 +534,16 @@ const MIGRATIONS = [
   ALTER TABLE ghg_sheet_rows ADD COLUMN updated_by TEXT;
   ALTER TABLE ghg_sheet_rows ADD COLUMN updated_at TEXT;
   `,
+  // 11：資料收件匣（後台一次上傳多個檔案，只收不解析，之後再整理進系統）
+  `
+  ALTER TABLE evidence_files ADD COLUMN inbox_status TEXT;
+  ALTER TABLE evidence_files ADD COLUMN inbox_batch TEXT;
+  ALTER TABLE evidence_files ADD COLUMN inbox_note TEXT;
+  ALTER TABLE evidence_files ADD COLUMN inbox_result TEXT;
+  ALTER TABLE evidence_files ADD COLUMN inbox_done_by TEXT;
+  ALTER TABLE evidence_files ADD COLUMN inbox_done_at TEXT;
+  CREATE INDEX IF NOT EXISTS idx_evidence_inbox ON evidence_files (inbox_status, org_id);
+  `,
 ];
 
 let db = null;
