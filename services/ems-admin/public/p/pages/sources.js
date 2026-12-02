@@ -157,6 +157,7 @@ async function evidence(_, qy) {
 
 // ── 資料收件匣：一次丟多個檔案進來，只收不解析；之後再整理進系統 ──
 const INB = { pending: ['待整理', 'todo'], done: ['已整理', 'ok'], skipped: ['不需整理', ''] };
+let inbLog = []; // 上傳結果在清單重新整理後仍留在畫面上（換院所就清掉）
 const INB_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.heic,.xlsx,.xls,.ods,.csv,.docx,.doc,.pptx,.ppt,.txt,.md,.json,.zip';
 async function inbox(_, qy) {
   const orgId = needOrg();
@@ -164,7 +165,8 @@ async function inbox(_, qy) {
   const rows = await get('inbox', { orgId, status: status === 'all' ? undefined : status });
   const noteIn = h('input', { type: 'text', placeholder: '這批是什麼（選填）：例如「802 2025 年電費單」「803 冷氣維修單」', 'aria-label': '這批檔案的說明' });
   const fileIn = h('input', { type: 'file', multiple: true, accept: INB_ACCEPT, class: 'pf-hidden', onchange: (e) => send([...e.target.files]) });
-  const log = h('ul', { class: 'pf-inbox-log' });
+  if (inbLog.org !== orgId) { inbLog = []; inbLog.org = orgId; }
+  const log = h('ul', { class: 'pf-inbox-log' }, inbLog.map(([t, c]) => h('li', { class: c }, t)));
   let busy = false;
   async function send(files) {
     if (busy || !files.length) return;
@@ -177,11 +179,13 @@ async function inbox(_, qy) {
         const r = await upload('inbox', { orgId, note: noteIn.value.trim() || undefined, batch }, f);
         const x = r.files[0] || {};
         if (x.error) { bad++; li.textContent = `✕ ${f.name}：${x.error}`; li.className = 'err'; }
-        else if (x.duplicate) { dup++; li.textContent = `＝ ${f.name}：同一份檔案已收過${x.status === 'pending' ? '' : `（${INB[x.status]?.[0] || x.status}）`}`; }
+        else if (x.duplicate && x.queued) { ok++; li.textContent = `✓ ${f.name}（系統已有同一份檔案，直接放進收件匣）`; }
+        else if (x.duplicate) { dup++; li.textContent = `＝ ${f.name}：同一份檔案已在收件匣（${INB[x.status]?.[0] || x.status}）`; }
         else { ok++; li.textContent = `✓ ${f.name}`; }
       } catch (e) { bad++; li.textContent = `✕ ${f.name}：${e.message}`; li.className = 'err'; }
     }
     busy = false; drop.classList.remove('busy'); fileIn.value = '';
+    const keep = [...log.children].map((li) => [li.textContent, li.className]); inbLog = Object.assign(keep.slice(0, 50), { org: orgId });
     toast(`收下 ${ok} 個檔案${dup ? `，${dup} 個重複` : ''}${bad ? `，${bad} 個失敗` : ''}`, bad ? 'warn' : 'ok');
     if (ok || dup) setTimeout(render, 600);
   }

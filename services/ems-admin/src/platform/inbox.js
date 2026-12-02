@@ -20,12 +20,14 @@ export async function receive(ctx, { orgId, files, note, batch, confidentiality 
       const r = await storeEvidence(ctx, { orgId, filename: f.filename, data: f.data, confidentiality, kind: INBOX_KIND, note: note || null });
       const ev = q.get('SELECT inbox_status FROM evidence_files WHERE id = ?', r.id);
       // 已整理過的同一份檔案不再丟回待整理
-      if (!r.duplicate || !ev.inbox_status) update('evidence_files', r.id, { inbox_status: 'pending', inbox_batch: batch, inbox_note: note || null });
-      out.push({ filename: f.filename, id: r.id, duplicate: !!r.duplicate, status: r.duplicate && ev.inbox_status ? ev.inbox_status : 'pending' });
+      // queued：這次才放進收件匣（含系統裡已有、但還沒進過收件匣的同一份檔案，例如之前匯入時存的佐證）
+      const queued = !r.duplicate || !ev.inbox_status;
+      if (queued) update('evidence_files', r.id, { inbox_status: 'pending', inbox_batch: batch, inbox_note: note || null });
+      out.push({ filename: f.filename, id: r.id, duplicate: !!r.duplicate, queued, status: queued ? 'pending' : ev.inbox_status });
     } catch (e) { out.push({ filename: f.filename, error: e.message }); }
   }
   audit({ actor: ctx.userId, actorName: ctx.name, orgId, action: 'inbox.receive', targetType: 'inbox', targetId: batch, after: { note, files: out.map((x) => ({ filename: x.filename, id: x.id, error: x.error })) } });
-  return { batch, files: out, saved: out.filter((x) => x.id && !x.duplicate).length, duplicates: out.filter((x) => x.duplicate).length, errors: out.filter((x) => x.error).length };
+  return { batch, files: out, saved: out.filter((x) => x.queued).length, duplicates: out.filter((x) => x.duplicate && !x.queued).length, errors: out.filter((x) => x.error).length };
 }
 
 export function list(ctx, { orgId, status } = {}) {

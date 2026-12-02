@@ -42,7 +42,7 @@ test('一次收多個檔案，壞檔單獨失敗不影響其他', async () => {
 
 test('重複檔不再存一份；已整理的不會被丟回待整理', async () => {
   const r = await INB.receive(col, { orgId: org, files: [{ filename: '一月-再傳.pdf', data: pdf('jan') }] });
-  assert.equal(r.duplicates, 1); assert.equal(r.saved, 0);
+  assert.equal(r.duplicates, 1); assert.equal(r.saved, 0); assert.equal(r.files[0].queued, false);
   const jan = INB.list(col, { orgId: org }).find((x) => x.filename === '一月.pdf');
   assert.throws(() => INB.setStatus(col, jan.id, { status: 'done' }), /整理結果/);
   INB.setStatus(col, jan.id, { status: 'done', result: '匯入電號 A 一月用電 12 筆', kind: '電費單' });
@@ -51,6 +51,14 @@ test('重複檔不再存一份；已整理的不會被丟回待整理', async ()
   const row = q.get('SELECT kind, inbox_status, inbox_result FROM evidence_files WHERE id = ?', jan.id);
   assert.deepEqual({ ...row }, { kind: '電費單', inbox_status: 'done', inbox_result: '匯入電號 A 一月用電 12 筆' });
   assert.equal(INB.list(col, { orgId: org, status: 'pending' }).length, 2);
+});
+
+test('系統裡已有但沒進過收件匣的檔案（例如匯入時存的佐證）直接放進收件匣', async () => {
+  const E = await import('../src/platform/evidence.js');
+  const ev = await E.storeEvidence(col, { orgId: org, filename: '工作簿.xlsx', data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 9]), kind: '溫室氣體盤查表單' });
+  const r = await INB.receive(col, { orgId: org, files: [{ filename: '工作簿-再傳.xlsx', data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 9]) }] });
+  assert.equal(r.saved, 1); assert.equal(r.files[0].id, ev.id); assert.equal(r.files[0].queued, true);
+  assert.equal(q.get('SELECT inbox_status FROM evidence_files WHERE id = ?', ev.id).inbox_status, 'pending');
 });
 
 test('沒有填報權限不能上傳', async () => {
