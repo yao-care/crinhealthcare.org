@@ -109,6 +109,7 @@ export const METRICS = [
   ['co2_use_kg', 'gas', 'CO₂ 使用量', 'consumption', 'interval', 'kg', ''],
   ['n2o_purchase_kg', 'gas', 'N₂O 採購量', 'purchase', 'transaction', 'kg', '採購量不等於排放量'],
   ['n2o_use_kg', 'gas', 'N₂O 使用量', 'consumption', 'interval', 'kg', ''],
+  ['anesthetic_use_kg', 'gas', '麻醉氣體使用量（Sevoflurane、Isoflurane 等）', 'consumption', 'interval', 'kg', '瓶數 × 容量(ml) × 比重換算公斤；標的屬性 agent 填藥名'],
   ['o2_purchase_m3', 'gas', '醫用氧氣採購量', 'purchase', 'transaction', 'Nm3', '非溫室氣體，只做供應管理'],
   ['fire_ext_charge_kg', 'gas', '滅火器藥劑量', 'nameplate', 'stock', 'kg', 'CO₂、潔淨型（HFC）滅火器'],
   ['fire_ext_refill_kg', 'gas', '滅火器換藥／使用量', 'recharge', 'transaction', 'kg', ''],
@@ -230,8 +231,8 @@ export const ITEMS = [
     required_data: ['型式（ACB／VCB／GCB）', '絕緣氣體', '補充／維修紀錄'],
     special_rules: ['ACB（空氣）、VCB（真空）不含 SF₆；只有 GCB 才需盤查'], applicability_rules: '先確認開關型式',
     ghg_ref: { scope: 1, iso: '類別一', type: 'fugitive_sf6' } }),
-  I('GAS-MED', 'gas', 'medical_gas', '醫療／工業氣體（N₂O、CO₂ 瓶、氧氣）', {
-    asset_types: ['gas_cylinder', 'gas_supply'], metrics: ['n2o_purchase_kg', 'n2o_use_kg', 'co2_purchase_kg', 'co2_use_kg', 'o2_purchase_m3'],
+  I('GAS-MED', 'gas', 'medical_gas', '醫療／工業氣體（N₂O、CO₂ 瓶、麻醉氣體、氧氣）', {
+    asset_types: ['gas_cylinder', 'gas_supply', 'anesthetic'], metrics: ['n2o_purchase_kg', 'n2o_use_kg', 'co2_purchase_kg', 'co2_use_kg', 'anesthetic_use_kg', 'o2_purchase_m3'],
     source_hints: ['採購單', '氣體供應商出貨單', '領用紀錄'],
     special_rules: ['不得假定全部採購量都是排放量', '氧氣非溫室氣體，只列供應與風險管理'], ghg_ref: { scope: 1, iso: '類別一', type: 'process_gas' } }),
   I('GAS-FIRE', 'gas', 'fire_extinguisher', '消防設備（滅火器）', {
@@ -296,7 +297,7 @@ export const ASSET_TYPES = {
   gas_account: '瓦斯帳號', gas_meter: '氣表', lpg_cylinder: 'LPG 鋼瓶', lpg_tank: 'LPG 儲槽', split_ac: '分離式冷氣',
   window_ac: '窗型冷氣', water_dispenser: '飲水機', refrigerator: '冷藏設備', dryer: '乾燥機', vehicle_ac: '公務車冷氣',
   gcb: '氣體斷路器（GCB）', ems: '能源管理系統（EMS）', panel: '分電盤', transformer: '變壓器', capacitor: '進相電容器', cooling_tower: '冷卻水塔', pump: '泵浦', fan: '送排風機',
-  lighting: '照明', elevator: '電梯', heat_pump: '熱泵', air_compressor: '空壓機', refrigeration: '冷凍冷藏設備', office_equipment: '事務設備', gas_cylinder: '氣體鋼瓶', gas_supply: '氣體供應', fire_extinguisher: '滅火器', org_activity: '院所營運活動',
+  lighting: '照明', elevator: '電梯', heat_pump: '熱泵', air_compressor: '空壓機', refrigeration: '冷凍冷藏設備', office_equipment: '事務設備', gas_cylinder: '氣體鋼瓶', gas_supply: '氣體供應', anesthetic: '麻醉氣體', fire_extinguisher: '滅火器', org_activity: '院所營運活動',
 };
 
 // 資料工作進度（PRD §5.2）
@@ -348,6 +349,8 @@ for (const t of ['chiller', 'cooling_tower', 'pump', 'ahu', 'fan', 'elevator', '
 for (const t of ['split_ac', 'window_ac', 'water_dispenser', 'refrigerator', 'dryer', 'vehicle_ac']) ASSET_ATTRS[t] = [...EQUIP_COMMON, ...MOENV_ADV];
 for (const t of ['gas_meter', 'lpg_cylinder', 'lpg_tank', 'forklift', 'machinery', 'gcb', 'gas_cylinder', 'gas_supply', 'fire_extinguisher', 'septic_tank', 'supply_contract']) ASSET_ATTRS[t] = ASSET_ATTRS[t] || MOENV_ADV;
 ASSET_ATTRS.gas_meter = ASSET_ATTRS.gas_account;
+ASSET_ATTRS.anesthetic = [['agent', '麻醉藥品', 'select', [['Sevoflurane', 'Sevoflurane（七氟醚）'], ['Isoflurane', 'Isoflurane（異氟醚）']], '', false],
+  ['bottleMl', '單瓶容量（ml）', 'number', null, '', true], ['densityKgL', '比重（kg/L，Sevoflurane 約 1.52、Isoflurane 約 1.50）', 'number', null, '', true], ['dept', '使用單位', 'text', null, '', true]];
 // 水的標的（水足跡 ISO 14046／46001：水源、主要用水單元、排放口與水質檢測；原「初始建檔 › 水足跡盤查」併到這裡）
 {
   const o = (xs) => xs.map((x) => [x, x]);

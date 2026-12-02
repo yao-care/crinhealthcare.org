@@ -17,6 +17,7 @@ import { createAsset, updateAsset, setApplicability } from './assets.js';
 import { addObservation } from './observations.js';
 import { storeEvidence } from './evidence.js';
 import { ASSET_TYPES } from './seed/dictionary.js';
+import { anestheticAgent } from './seed/factors.js';
 
 // ── 頁籤 ──
 // items：哪些盤點項目屬於這一頁；optional：院方範本裡是隱藏頁，有標的才列
@@ -45,7 +46,7 @@ export function tabOf(a) {
 const TAB_METRICS = {
   stationary: ['oil_consumption_l', 'oil_purchase_l', 'ng_consumption_m3', 'lpg_consumption_kg'],
   mobile: ['oil_consumption_l', 'co2_use_kg'],
-  process: ['co2_use_kg', 'n2o_use_kg', 'lubricant_use_kg'],
+  process: ['co2_use_kg', 'n2o_use_kg', 'anesthetic_use_kg', 'lubricant_use_kg'],
   refrigerant: ['ref_recharge_kg'],
   other: ['fire_ext_refill_kg', 'insul_gas_recharge_kg'],
   septic: ['staff_hours', 'outpatient_visits', 'inpatient_days'],
@@ -199,13 +200,15 @@ export function planWorkbook(buf, { year, sheets } = {}) {
     for (const [r, c] of pr) {
       if (r < 3 || s(c.E) === '範例' || !s(c.H) || !s(c.F)) continue;
       const item = s(c.H); const kg = num(c.U);
-      const metric = /CO2|二氧化碳|混和氣體|混合氣體/i.test(item) ? 'co2_use_kg' : /笑氣|N2O/i.test(item) ? 'n2o_use_kg' : /WD-?40|潤滑|噴霧/i.test(item) ? 'lubricant_use_kg' : null;
+      const agent = anestheticAgent(item);
+      const metric = agent ? 'anesthetic_use_kg' : /CO2|二氧化碳|混和氣體|混合氣體/i.test(item) ? 'co2_use_kg' : /笑氣|N2O/i.test(item) ? 'n2o_use_kg' : /WD-?40|潤滑|噴霧/i.test(item) ? 'lubricant_use_kg' : null;
       if (!metric) { push('process', '類別1(製程)', '', r, pickCols(c, COLS.process['']), null, [], `${item} 不屬京都議定書溫室氣體，不計`); continue; }
       if (!kg) { push('process', '類別1(製程)', '', r, pickCols(c, COLS.process['']), null, [], '活動數據為 0'); continue; }
       const target = metric === 'lubricant_use_kg'
         ? { match: { itemCode: 'OIL-LUBE' }, create: { itemCode: 'OIL-LUBE', assetType: 'product', name: '潤滑油及噴霧產品' } }
         : { match: { itemCode: 'GAS-MED', assetType: 'gas_cylinder' }, create: { itemCode: 'GAS-MED', assetType: 'gas_cylinder', name: metric === 'n2o_use_kg' ? '笑氣（N₂O）鋼瓶' : 'CO₂ 與混合氣體鋼瓶' } };
       if (metric === 'n2o_use_kg') target.match = { itemCode: 'GAS-MED', assetType: 'gas_cylinder', nameLike: '笑氣' };
+      if (agent) { target.match = { legacyRef: `ghgwb:anesthetic:${agent}` }; target.create = { itemCode: 'GAS-MED', assetType: 'anesthetic', name: `麻醉氣體 ${agent}`, attrs: { agent }, legacyRef: `ghgwb:anesthetic:${agent}` }; }
       const d = readDate(c.F);
       const period = d.date ? { start: d.date, end: addDays(d.date, 1) } : { start: yr[0], end: yr[1] };
       const note = [`${item} ${s(c.I)} × ${s(c.O)} ${s(c.S) === '是' ? '瓶' : ''}`.trim(), s(c.Q) && `密度 ${n6(c.Q)}`, s(c.R) && `純度 ${n6(c.R)}`, s(c.T) && `鋼瓶殘餘 ${round(num(c.T) * 100, 4)}%`, s(c.G)].filter(Boolean).join('；');

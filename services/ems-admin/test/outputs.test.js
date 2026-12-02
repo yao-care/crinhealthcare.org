@@ -108,6 +108,11 @@ test('[41–45] 變壓器、設備、建物、基本資料、營運活動與廢�
   obs(ac, 'ref_recharge_kg', '2025-01-01', '2026-01-01', 6.5);
   const r22 = asset('GAS-REF', 'window_ac', '舊窗型冷氣', { attrs: { refrigerant: 'R-22', qty: 4 } });
   obs(r22, 'ref_recharge_kg', '2025-01-01', '2026-01-01', 1.2);
+  // 麻醉氣體（Sevoflurane，GWP 採 ASA 144）與 HFO 混合冷媒 R-513A
+  const sevo = asset('GAS-MED', 'anesthetic', '麻醉科 Sevoflurane', { attrs: { agent: 'Sevoflurane', bottleMl: 250, densityKgL: 1.525 } });
+  obs(sevo, 'anesthetic_use_kg', '2025-01-01', '2026-01-01', 131.15);
+  const med = asset('GAS-REF', 'refrigerator', '醫用冷藏櫃', { attrs: { refrigerant: 'R-513A' } });
+  obs(med, 'ref_recharge_kg', '2025-01-01', '2026-01-01', 0.375);
   const car = asset('OIL-VEH', 'vehicle', '公務車', { externalKey: 'ABC-1234', attrs: { fuel: 'gasoline', vehicleClass: '小客車' } });
   for (let m = 1; m <= 12; m++) obs(car, 'oil_consumption_l', ...mon(2025, m), 120);
   const water = asset('WAT-TAP', 'water_account', '自來水', { externalKey: '9-31-123456-7' });
@@ -134,12 +139,19 @@ test('[46] 節約能源措施與歷年節電率', () => {
   assert.equal(t.rows[0].year, 2024);
 });
 
-test('[53] 定版 2024、2025 資料集', () => {
+test('[53] 定版 2024、2025 資料集', async () => {
   // 2024 只有主電號（前一年 EUI 比較用）
   MONTHLY_A.forEach((kwh, i) => obs(acctA, 'elec_purchased_kwh', ...mon(2024, i + 1), Math.round(kwh * 1.05)));
   ds24 = D.createDataset(rep, { orgId: org, year: 2024 }).id; approveAll(ds24);
   ds = D.createDataset(rep, { orgId: org, year: 2025 }).id; approveAll(ds);
   assert.equal(q.get('SELECT status FROM datasets WHERE id = ?', ds).status, 'locked');
+  const C = await import('../src/platform/calc.js');
+  const res = C.computeAll(ds, ['ghg.s1.process', 'ghg.s1.refrigerant', 'ghg.s1.gas.hfcs']).results;
+  const sevoSrc = res['ghg.s1.process'].trace.sources.find((x) => x.material === 'Sevoflurane');
+  assert.ok(sevoSrc, '麻醉氣體列為製程排放源');
+  assert.equal(sevoSrc.tco2e, +(0.1312 * 144).toFixed(4)); // ROUND(131.15 kg→0.1312 t,4) × 144
+  const r513 = res['ghg.s1.refrigerant'].trace.sources.find((x) => x.material === 'R-513A');
+  assert.equal(r513.gases[0].gwp, 572.56, 'R-513A 依組成加權（平台預設 AR5：HFC-134a 1300×0.44＋HFO-1234yf 1×0.56）');
   const t = EM.savingRateTable(org, acctA, 2025);
   const r25 = t.rows.find((r) => r.year === 2025);
   assert.equal(r25.saving, 52000);

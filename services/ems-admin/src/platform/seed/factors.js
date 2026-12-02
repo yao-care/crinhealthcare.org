@@ -68,9 +68,9 @@ export function fuelFactors() {
 
 // GWP：v1 依 6.0.4 版（統一採 IPCC 第四次評估報告 AR4）；v2 依 113 年公告附表四（AR5）。AR6 供 ISO 揭露比較用
 const GWP = {
-  AR4: { CO2: 1, CH4: 25, N2O: 298, SF6: 22800, NF3: 17200, 'HFC-23': 14800, 'HFC-32': 675, 'HFC-125': 3500, 'HFC-134a': 1430, 'HFC-143a': 4470, 'HFC-152a': 124, 'HFC-227ea': 3220, 'HFC-236fa': 9810 },
-  AR5: { CO2: 1, CH4: 28, CH4_fossil: 30, N2O: 265, SF6: 23500, NF3: 16100, 'HFC-23': 12400, 'HFC-32': 677, 'HFC-125': 3170, 'HFC-134a': 1300, 'HFC-143a': 4800, 'HFC-152a': 138, 'HFC-227ea': 3350, 'HFC-236fa': 8060 },
-  AR6: { CO2: 1, CH4: 27.9, N2O: 273, SF6: 25200, NF3: 17400, 'HFC-23': 14600, 'HFC-32': 771, 'HFC-125': 3740, 'HFC-134a': 1530, 'HFC-143a': 5810, 'HFC-152a': 164, 'HFC-227ea': 3600, 'HFC-236fa': 8690 },
+  AR4: { CO2: 1, CH4: 25, N2O: 298, SF6: 22800, NF3: 17200, 'HFC-23': 14800, 'HFC-32': 675, 'HFC-125': 3500, 'HFC-134a': 1430, 'HFC-143a': 4470, 'HFC-152a': 124, 'HFC-227ea': 3220, 'HFC-236fa': 9810, 'HFO-1234yf': 4 },
+  AR5: { CO2: 1, CH4: 28, CH4_fossil: 30, N2O: 265, SF6: 23500, NF3: 16100, 'HFC-23': 12400, 'HFC-32': 677, 'HFC-125': 3170, 'HFC-134a': 1300, 'HFC-143a': 4800, 'HFC-152a': 138, 'HFC-227ea': 3350, 'HFC-236fa': 8060, 'HFO-1234yf': 1 },
+  AR6: { CO2: 1, CH4: 27.9, N2O: 273, SF6: 25200, NF3: 17400, 'HFC-23': 14600, 'HFC-32': 771, 'HFC-125': 3740, 'HFC-134a': 1530, 'HFC-143a': 5810, 'HFC-152a': 164, 'HFC-227ea': 3600, 'HFC-236fa': 8690, 'HFO-1234yf': 0.501 },
 };
 // 混合冷媒組成（重量比，6.0.4 版第 4 表／ASHRAE 34）
 export const BLENDS = {
@@ -79,10 +79,24 @@ export const BLENDS = {
   'R-407A': { 'HFC-32': 0.2, 'HFC-125': 0.4, 'HFC-134a': 0.4 },
   'R-407C': { 'HFC-32': 0.23, 'HFC-125': 0.25, 'HFC-134a': 0.52 },
   'R-507A': { 'HFC-125': 0.5, 'HFC-143a': 0.5 },
+  // HFO 混合冷媒（低 GWP 替代品）：組成依製造商 SDS
+  'R-513A': { 'HFC-134a': 0.44, 'HFO-1234yf': 0.56 },
+  'R-449A': { 'HFC-32': 0.243, 'HFC-125': 0.247, 'HFC-134a': 0.253, 'HFO-1234yf': 0.257 },
+  'R-452A': { 'HFC-125': 0.59, 'HFC-32': 0.11, 'HFO-1234yf': 0.30 },
 };
+// 吸入性麻醉氣體（氟醚類）：非京都七種溫室氣體，ISO 14064-1 盤查併入 HFCs 揭露；IPCC 評估報告未列 GWP，
+// 採美國麻醉醫師學會（ASA）建議值（803、802 經第三方查證之盤查報告書採用同值），各 GWP 版本相同
+export const ANESTHETIC_GWP = { Sevoflurane: 144, Isoflurane: 539 };
+export const ANESTHETIC_ALIASES = { 七氟醚: 'Sevoflurane', 七氟烷: 'Sevoflurane', SOJOURN: 'Sevoflurane', 異氟醚: 'Isoflurane', 異氟烷: 'Isoflurane', 泰若然: 'Isoflurane', 愛寧: 'Isoflurane' };
+export function anestheticAgent(name) {
+  const t = String(name || '');
+  for (const k of Object.keys(ANESTHETIC_GWP)) if (new RegExp(k, 'i').test(t)) return k;
+  for (const [k, v] of Object.entries(ANESTHETIC_ALIASES)) if (t.includes(k)) return v;
+  return null;
+}
 // 6.0.4 版第 4 表直接列出的 AR4 混合冷媒 GWP（照表，不自行加權）
 const AR4_BLEND_TABLE = { 'R-410A': 2088, 'R-404A': 3922, 'R-407A': 2107, 'R-407C': 1774, 'R-507A': 3985 };
-export const REFRIGERANT_ALIASES = { 'R-134a': 'HFC-134a', 'R-32': 'HFC-32', 'R-125': 'HFC-125', 'R-143a': 'HFC-143a', 'R-23': 'HFC-23', 'R-152a': 'HFC-152a', 'FM-200': 'HFC-227ea', 'R-227ea': 'HFC-227ea' };
+export const REFRIGERANT_ALIASES = { 'R-134a': 'HFC-134a', 'R-32': 'HFC-32', 'R-125': 'HFC-125', 'R-143a': 'HFC-143a', 'R-23': 'HFC-23', 'R-152a': 'HFC-152a', 'FM-200': 'HFC-227ea', 'R-227ea': 'HFC-227ea', 'R-1234yf': 'HFO-1234yf', 'HFC-1234yf': 'HFO-1234yf' };
 // 蒙特婁議定書管制物質：不屬京都七種溫室氣體，不計入（但仍列設備台帳）
 export const MONTREAL = ['R-22', 'HCFC-22', 'R-123', 'HCFC-123', 'R-12', 'CFC-12', 'R-11', 'CFC-11', 'R-141b', 'HCFC-141b'];
 
@@ -96,13 +110,17 @@ export function gwpFactors() {
   for (const [set, gases] of Object.entries(GWP)) {
     for (const [gas, v] of Object.entries(gases)) {
       out.push({ code: `gwp.${set}.${gas}`, version: 1, name: `${gas === 'CH4_fossil' ? '石化甲烷' : gas} GWP（${set}）`, category: 'gwp', gas: gas === 'CH4_fossil' ? 'CH4' : gas, gwp_set: set, value: v,
-        unit: 'kgCO2e/kg', valid_from: '1900-01-01', source: meta[set], note: gas === 'CH4_fossil' ? '適用於化石燃料逸散之甲烷（公告附表四註 1）；燃料燃燒之 CH₄ 採 28' : null });
+        unit: 'kgCO2e/kg', valid_from: '1900-01-01', source: meta[set], note: gas === 'CH4_fossil' ? '適用於化石燃料逸散之甲烷（公告附表四註 1）；燃料燃燒之 CH₄ 採 28' : gas === 'HFO-1234yf' ? { AR4: 'AR4 未列，採 Nielsen et al. 2007 文獻值 4（只用於 HFO 混合冷媒加權）', AR5: 'AR5 列為 <1，取 1（只用於 HFO 混合冷媒加權）', AR6: null }[set] : null });
     }
     for (const [blend, comp] of Object.entries(BLENDS)) {
       const listed = set === 'AR4' ? AR4_BLEND_TABLE[blend] : null;
       const v = listed ?? +Object.entries(comp).reduce((s, [g, w]) => s + gases[g] * w, 0).toFixed(2);
       out.push({ code: `gwp.${set}.${blend}`, version: 1, name: `${blend} GWP（${set}）`, category: 'gwp', gas: blend, gwp_set: set, value: v, unit: 'kgCO2e/kg', valid_from: '1900-01-01',
         source: listed ? meta[set] : `${meta[set]}；組成依 ASHRAE Standard 34`, note: listed ? '6.0.4 版表列值' : `依組成加權：${Object.entries(comp).map(([g, w]) => `${g}×${w}`).join(' + ')}` });
+    }
+    for (const [agent, v] of Object.entries(ANESTHETIC_GWP)) {
+      out.push({ code: `gwp.${set}.${agent}`, version: 1, name: `${agent} GWP（麻醉氣體，${set} 盤查用）`, category: 'gwp', gas: agent, gwp_set: set, value: v, unit: 'kgCO2e/kg', valid_from: '1900-01-01',
+        source: 'American Society of Anesthesiologists, Greening the Operating Room — Inhaled Anesthetics（GWP100）', note: 'IPCC 評估報告未列；非京都七種溫室氣體，ISO 揭露併入 HFCs，環境部盤查登錄不申報' });
     }
   }
   return out;

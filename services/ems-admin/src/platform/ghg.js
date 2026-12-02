@@ -126,7 +126,7 @@ function gasesFor(asset, type) {
     return `${gasClass(g) || g}（${g}）`;
   }
   if (type === 'fugitive_sf6') return a.gas || 'SF₆';
-  if (type === 'process_gas') return 'N₂O、CO₂';
+  if (type === 'process_gas') return asset.asset_type === 'anesthetic' ? `HFCs（${a.agent || '麻醉氣體'}，非京都七種，併入 HFCs 揭露）` : 'N₂O、CO₂';
   if (/septic|wastewater_ch4/.test(type)) return 'CH₄';
   if (type === 'purchased_electricity' || type === 'imported_heat') return 'CO₂e';
   return '—';

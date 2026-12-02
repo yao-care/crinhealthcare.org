@@ -4,7 +4,7 @@
 import { q } from './db.js';
 import { factorAt, ruleCurrent, ruleVersion, getConfig, calcSettingsFor } from './config-store.js';
 import { j, round, convert } from './util.js';
-import { MONTREAL, REFRIGERANT_ALIASES } from './seed/factors.js';
+import { MONTREAL, REFRIGERANT_ALIASES, anestheticAgent } from './seed/factors.js';
 
 const STATE_RANK = { measured: 0, zero: 0, estimated: 1, partial: 2, missing: 3, not_applicable: 4, blocked: 5 };
 const worse = (a, b) => (STATE_RANK[b] > STATE_RANK[a] ? b : a);
@@ -377,13 +377,15 @@ const KINDS = {
 
   process_gas(cx, def) {
     const gwpSet = gwpSetFor(cx);
-    const facts = factsFor(cx, { items: def.items, metrics: ['n2o_use_kg', 'co2_use_kg'] });
+    const facts = factsFor(cx, { items: def.items, metrics: ['n2o_use_kg', 'co2_use_kg', 'anesthetic_use_kg'] });
     if (!facts.length) {
       const purchases = factsFor(cx, { items: def.items, metrics: ['n2o_purchase_kg', 'co2_purchase_kg'] });
       return result(cx, def.unit, null, purchases.length ? 'missing' : emptyState(cx, def.items), { formula: '查無使用量', inputs: [],
         notes: purchases.length ? ['只有採購量；不得假定全部採購量都是排放量，請提供使用量或核准的推估方法'] : [] });
     }
-    return massBalance(cx, def, facts, gwpSet, (f) => (f.metric_code === 'n2o_use_kg' ? 'N2O' : 'CO2'), '每個排放源：ROUND(使用量(公噸),4) 取 4 位 × GWP 取 4 位（氧氣非溫室氣體，不計）');
+    // 麻醉氣體：藥名取標的屬性 agent（Sevoflurane、Isoflurane），GWP 採 ASA 建議值；沒填藥名時從標的名稱辨識
+    const gasOf = (f) => (f.metric_code === 'n2o_use_kg' ? 'N2O' : f.metric_code === 'anesthetic_use_kg' ? anestheticAgent(f.attrs?.agent) || anestheticAgent(f.asset_name) || '未填麻醉藥品' : 'CO2');
+    return massBalance(cx, def, facts, gwpSet, gasOf, '每個排放源：ROUND(使用量(公噸),4) 取 4 位 × GWP 取 4 位（氧氣非溫室氣體，不計；麻醉氣體 GWP 採 ASA 建議值，併入 HFCs）');
   },
 
   septic(cx, def) {
