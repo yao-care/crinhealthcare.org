@@ -30,14 +30,17 @@ const app = $('#app');
 
 function loginView() {
   const f = form([{ key: 'username', label: '帳號', required: true, wide: true }, { key: 'password', label: '密碼', type: 'password', required: true, wide: true },
-    { key: 'totp', label: '兩步驟驗證碼（有啟用才需要）', inputmode: 'numeric', wide: true }]);
-  f.inputs.username.autocomplete = 'username'; f.inputs.password.autocomplete = 'current-password';
+    { key: 'totp', label: '兩步驟驗證碼（驗證器 App 上的 6 碼）', inputmode: 'numeric', wide: true }]);
+  f.inputs.username.autocomplete = 'username'; f.inputs.password.autocomplete = 'current-password'; f.inputs.totp.autocomplete = 'one-time-code';
+  // 驗證碼欄先藏起來：帳密正確、伺服器回 totp_required 才出現（沒啟用的人永遠看不到）
+  const totpRow = f.inputs.totp.closest('label'); totpRow.hidden = true;
   const err = h('p', { class: 'err' });
   const submit = async () => {
     const v = f.read(); if (!v) return;
     err.textContent = '';
     const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) });
     const d = await res.json().catch(() => ({}));
+    if (!d.ok && (d.error === 'totp_required' || d.error === 'bad_totp')) { totpRow.hidden = false; f.inputs.totp.focus(); }
     if (!d.ok) { err.textContent = { bad_credentials: '帳號或密碼錯誤', locked: '嘗試太多次，請稍後再試', totp_required: '請輸入兩步驟驗證碼', bad_totp: '驗證碼錯誤', disabled: '帳號已停用' }[d.error] || d.error || '登入失敗'; return; }
     if (!d.platform) { err.textContent = '此帳號尚未對應平台，請聯絡系統管理員'; return; }
     await boot();
