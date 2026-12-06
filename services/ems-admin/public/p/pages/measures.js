@@ -32,7 +32,7 @@ const toValues = (m) => ({ name: m.name, code: m.code, assetId: m.asset_id, sour
 
 async function measuresPage(_, qy) {
   const orgId = needOrg();
-  const year = Number(qy.year) || state.year;
+  const year = state.year;
   const w = can('report.write', orgId);
   const accts = (await get('assets', { orgId, limit: 500 })).filter((a) => a.item_code === 'ELE-GRID' || a.asset_type === 'power_account');
   const [done, plan] = await Promise.all([get('energy-measures', { orgId, year, kind: 'done' }), get('energy-measures', { orgId, year: year + 1, kind: 'plan' })]);
@@ -76,9 +76,8 @@ async function measuresPage(_, qy) {
   });
   return page('節約能源措施', {
     intro: '能源用戶（契約容量超過 800 kW 的電號）每年申報已執行的節能措施與下一年度計畫，並計算平均年節電率。這裡登錄的資料會帶入「非生產性質行業能源查核申報」報告。',
-    actions: [h('label', { class: 'pf-small' }, '年度 ', h('select', { onchange: (e) => setQuery({ year: e.target.value }) }, [0, 1, 2, 3, 4].map((d) => state.year + 1 - d).map((y) => h('option', { value: y, selected: y === year || undefined }, `${y}（民國 ${roc(y)}）`))))],
   },
-  !accts.length ? note('還沒有台電電號標的：請先在標的台帳新增「外購電力 › 台電電號」。', 'warn') : null,
+  !accts.length ? note('還沒有台電電號標的：請先在「院所盤點」新增「外購電力 › 台電電號」。', 'warn') : null,
   card(`表十之二 ${roc(year)} 年已執行措施`, w ? h('div', { class: 'pf-actions' }, action('＋新增已執行措施', () => edit('done', year), 'primary')) : null, table(cols('done', year), done, { empty: '本年度沒有登錄已執行措施' })),
   card(`表十一 ${roc(year + 1)} 年節約能源措施執行計畫`, w ? h('div', { class: 'pf-actions' }, action('＋新增計畫措施', () => edit('plan', year + 1), 'primary')) : null, table(cols('plan', year + 1), plan, { empty: '尚未登錄下一年度計畫' })),
   ...rateCards);

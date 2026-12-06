@@ -29,7 +29,7 @@ async function listPage() {
     { key: 'name', label: '名稱', placeholder: `${state.year} 年度共用資料集`, wide: true },
     { key: 'purpose', label: '用途說明', type: 'textarea', wide: true, placeholder: '例：盤查登錄、ESG 報告書、醫院評鑑共用' },
   ], { year: state.year }, async (v) => { const r = await post('datasets', { orgId, ...v }); toast(`已建立 v${r.version}`); go(`#/datasets/${r.id}`); }, '建立'), 'primary') : null;
-  return page('資料集與定版', { crumbs: [CRUMB], actions: [create], intro: '資料集收錄經審核的採用值，定版後產生雜湊、不可修改；所有報告都引用定版資料集，要修正就開新版本。' },
+  return page('資料集與定版', { actions: [create], intro: '資料集收錄經審核的採用值，定版後產生雜湊、不可修改；所有報告都引用定版資料集，要修正就開新版本。' },
     card(null, table([
       { label: '名稱', render: (d) => link(`#/datasets/${d.id}`, d.name) },
       { label: '年度', render: (d) => (d.year === state.year ? chip(String(d.year), 'info') : String(d.year)) },
@@ -237,7 +237,7 @@ async function indicatorsPage(_, qy) {
   const ofYear = list.filter((d) => d.year === state.year);
   const pick = list.find((d) => d.id === qy.ds) || ofYear.find((d) => d.status !== 'superseded') || ofYear[0] || list[0];
   const dsSel = list.length ? select(list.map((d) => [d.id, `${d.year} ${d.name} v${d.version}（${DS_STATUS[d.status]?.[0] || d.status}）`]), pick?.id, (v) => setQuery({ ds: v }), { 'aria-label': '資料集' }) : null;
-  if (!pick) return page('排放量與營運指標', { crumbs: [['#/reports', '報告與成果'], '排放量與營運指標'] }, card(null, note('這個院所還沒有資料集。請先到「資料集與定版」建立並提出採用值。', 'warn')));
+  if (!pick) return page('排放量與營運指標', {}, card(null, note('這個院所還沒有資料集。請先到「資料集與定版」建立並提出採用值。', 'warn')));
   const r = await get(`datasets/${pick.id}/indicators`);
   const entries = Object.entries(r.results).sort(([a], [b]) => (a < b ? -1 : 1));
   const sections = GROUPS.map(([prefix, title]) => {
@@ -245,7 +245,7 @@ async function indicatorsPage(_, qy) {
     return rows.length ? card(`${title}（${rows.length}）`, indicatorTable(rows)) : null;
   });
   const other = entries.filter(([c]) => !GROUPS.some(([p]) => c.startsWith(p)));
-  return page('排放量與營運指標', { crumbs: [['#/reports', '報告與成果'], '排放量與營運指標'], actions: [dsSel, btn('資料集', () => go(`#/datasets/${pick.id}`), 'ghost')],
+  return page('排放量與營運指標', { actions: [dsSel, btn('資料集', () => go(`#/datasets/${pick.id}`), 'ghost')],
     intro: '依資料集的採用值與已發布的係數、計算規則試算。點「看計算過程」可展開公式、輸入、係數與版本。缺漏與不適用會明示，不會當作 0。' },
     pick.status !== 'locked' ? note('此資料集尚未定版：以下為試算結果，正式報告須引用定版資料集。', 'warn') : null,
     sections, other.length ? card(`其他（${other.length}）`, indicatorTable(other)) : null,

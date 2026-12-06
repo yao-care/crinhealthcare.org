@@ -148,8 +148,9 @@
       b.addEventListener('click', () => UI.goSection(id));
       r.append(b); return r;
     };
-    box.append(flat('tree:profile', '🏥 院所基本資料'));
-    if (MODE === 'sheet') { sheetNav(box, activeId); box.append(flat('tree:reports', '📑 申報與報告')); return box; }
+    const inPlatform = document.documentElement.classList.contains('embed');   // 平台左欄另有院所基本資料、申報與報告
+    if (!inPlatform) box.append(flat('tree:profile', '🏥 院所基本資料'));
+    if (MODE === 'sheet') { sheetNav(box, activeId); if (!inPlatform) box.append(flat('tree:reports', '📑 申報與報告')); return box; }
     for (const d of TREE.domains) {
       const open = OPEN === d.key;
       const dh = el('div', { class: 'tv-dom' + (open ? ' open' : '') + (activeId === `tree:dom:${d.key}` ? ' active' : '') });
@@ -164,7 +165,7 @@
       if (!d.children.length) box.append(el('p', { class: 'tv-empty', text: '還沒有項目，按〔管理〕新增。' }));
       for (const c of d.children) box.append(...nodeRow(c, 1, activeId, d.key));
     }
-    box.append(flat('tree:reports', '📑 申報與報告'));
+    if (!inPlatform) box.append(flat('tree:reports', '📑 申報與報告'));
     return box;
   }
 
@@ -1032,7 +1033,7 @@
   function manageInv(main) {
     main.append(h2('管理 › 盤點', [ORG?.name]));
     main.append(listTable(TREE.domains.map((d) => ({ name: `${d.icon} ${d.label}`, count: d.count, sec: `mng:dom:${d.key}` })), [{ h: '類別（點進去管理）', v: (r) => r.name }, { h: '項目數', v: (r) => String(r.count), num: true }]));
-    main.append(el('p', { class: 'note' }, [el('span', { text: '完整標的台帳、批次匯入、適用性判定在 ' }), el('a', { href: '/p/#assets', text: '油水電氣平台' }), el('span', { text: '。' })]));
+    main.append(el('p', { class: 'note' }, [el('span', { text: '完整標的台帳、批次匯入、適用性判定在 ' }), el('a', { href: '/p/#/assets', text: '油水電氣平台' }), el('span', { text: '。' })]));
   }
 
   // 新增標的表單（通用）

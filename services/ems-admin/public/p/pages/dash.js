@@ -11,6 +11,8 @@ const REPORT_STATUS = { draft: ['草稿', 'todo'], preparing: ['準備中', 'inf
 const TREND_DOMAINS = ['electricity', 'water', 'oil', 'gas'];
 
 export function register() {
+  // 首頁＝全院公開進度（戰情看板在公開網站上，左欄另開視窗）
+  route('/', (p, qy) => { history.replaceState(null, '', '#/dash/public'); return publicDash(p, qy); }, { title: '全院公開進度' });
   route('/dash/public', publicDash, { title: '全院公開進度' });
   route('/dash/management', managementDash, { title: '院區與單位進度' });
   route('/dash/report', reportDash, { title: '報告準備' });
@@ -20,7 +22,10 @@ export function register() {
 // ── 共用 ──
 // 範圍：預設＝上方選的院所（含所屬分院）；scope=all＝我可見的全部院所
 function scopeOf(qy) { return qy.scope === 'all' ? null : state.orgId; }
+// 一般院所只看得到自己這家：不出現範圍切換與「各院所」比較（不能跨院）
+const multiOrg = () => state.me.isGlobalAdmin || state.me.orgs.filter((o) => o.kind !== 'group').length > 1;
 function scopeBar(qy) {
+  if (!multiOrg()) return h('p', { class: 'muted' }, `${orgName(state.orgId)}｜${state.year} 年度（民國 ${state.year - 1911}）`);
   return h('div', { class: 'pf-bar' },
     h('span', { class: 'muted' }, '範圍'),
     select([['', `${state.orgId ? orgName(state.orgId) : '目前院所'}（含所屬分院）`], ['all', '我可見的全部院所']], qy.scope === 'all' ? 'all' : '', (v) => setQuery({ scope: v }), { 'aria-label': '看板範圍', style: 'width:auto' }),
@@ -63,11 +68,11 @@ async function publicDash(_, qy) {
     card('整體進度', kpiBlock(t, b.definitions), defsNote(b.definitions)),
     h('h2', '油、水、電、氣'),
     domainCards(b.byDomain, b.definitions, false),
-    card('各院所進度', table([
+    multiOrg() ? card('各院所進度', table([
       { label: '院所', key: 'org' },
       { label: '標的', key: 'assets', num: true }, { label: '適用', key: 'applicable', num: true },
       ...rateCols,
-    ], b.sites || [], { empty: '目前範圍內沒有院所資料' })));
+    ], b.sites || [], { empty: '目前範圍內沒有院所資料' })) : null);
 }
 
 // ── 管理看板 ──
@@ -76,7 +81,7 @@ async function managementDash(_, qy) {
   const t = b.total || {};
   const bl = b.blockers || {};
   const sev = b.discrepancies?.bySeverity || {};
-  return page('院區與單位進度', { intro: '依授權顯示各院所 KPI、待處理阻塞、差異處理績效與費用彙總。' },
+  return page('院區與單位進度', { intro: '盤點進度、待處理阻塞、差異處理績效與費用彙總。' },
     scopeBar(qy),
     h('div', { class: 'pf-tiles' },
       tile(t.assets, '盤點標的'), tile(t.applicable, '適用標的'), tile(t.requirements, '資料需求'), tile(t.acquired, '已取得資料需求'),
@@ -86,18 +91,18 @@ async function managementDash(_, qy) {
     card('整體進度', kpiBlock(t, b.definitions), defsNote(b.definitions)),
     h('h2', '油、水、電、氣'),
     domainCards(b.byDomain, b.definitions, true),
-    card('各院所進度', table([
+    multiOrg() ? card('各院所進度', table([
       { label: '院所', key: 'org' },
       { label: '標的', key: 'assets', num: true }, { label: '適用', key: 'applicable', num: true },
       { label: '需求', key: 'requirements', num: true }, { label: '已取得', key: 'acquired', num: true },
       ...rateCols,
-    ], b.sites || [], { empty: '目前範圍內沒有院所資料' })),
+    ], b.sites || [], { empty: '目前範圍內沒有院所資料' })) : null,
     h('h2', '優先處理'),
     h('div', { class: 'pf-cols' },
       card(`保管者未知的適用標的（${(bl.unknownOwner || []).length}）`, table([
         { label: '面向', render: (a) => domainChip(a.domain) },
         { label: '標的', render: (a) => link(`#/assets/${a.id}`, a.name) },
-        { label: '院所', key: 'org_name' },
+        multiOrg() ? { label: '院所', key: 'org_name' } : null,
       ], bl.unknownOwner || [], { empty: '沒有保管者未知的標的' })),
       card(`逾期待辦（${(bl.overdueTasks || []).length}）`, table([
         { label: '待辦', key: 'title' }, { label: '負責人', key: 'assignee' }, { label: '截止日', render: (r) => fmtDate(r.due_date) },

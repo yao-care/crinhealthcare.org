@@ -1,12 +1,12 @@
 // 資料蒐集：現場盤點（PRD §7.3，手機友善、斷網暫存）、檔案匯入（映射／預覽／提交／撤銷）、電費單辨識（逐格確認）
-import { state, get, post, upload, h, route, page, card, table, link, chip, domainChip, valueStateChip, fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, modal, confirmBox,
+import { state, get, post, upload, isGlobalAdmin, h, route, page, card, table, link, chip, domainChip, valueStateChip, fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, modal, confirmBox,
   toast, can, setQuery, searchBox, select, needOrg, render, note, dl, tabs, metricName, metricOf, assetTypeName, inclEndToExcl, download } from '../core.js';
 import { obsTable } from './assets.js';
 
 export function register() {
   route('/collect', pick, { title: '現場盤點' });
   route('/collect/:id', entry, { title: '現場盤點' });
-  route('/imports', imports, { title: '匯入／辨識／介接' });
+  route('/imports', imports, { title: '匯入與辨識' });
   route('/imports/:id', importDetail, { title: '匯入預覽' });
 }
 
@@ -29,7 +29,10 @@ window.addEventListener('online', () => { if (state.me) flushQueue(); });
 
 async function pick(_, qy) {
   const orgId = needOrg();
-  const rows = await get('assets', { orgId, q: qy.q, limit: 100 });
+  // 只當保管者的人只列自己負責的項目；盤點承辦、院所管理者看全院
+  const roles = state.me.orgs.find((o) => o.id === orgId)?.roles || [];
+  const onlyMine = !roles.some((r) => r === 'collector' || r === 'org_admin');
+  const rows = await get('assets', { orgId, q: qy.q, limit: 100, ...(onlyMine ? { mine: '1' } : {}) });
   const queued = readQ();
   const scanBox = h('div', { class: 'pf-scan' });
   const canScan = 'BarcodeDetector' in window && navigator.mediaDevices?.getUserMedia;
@@ -194,8 +197,8 @@ async function imports(_, qy) {
   else if (tab === 'jobs') body = await jobsTab(orgId);
   else if (tab === 'integrations') body = await integrationsTab(orgId);
   else body = await fileTab(orgId, tab === 'assets' ? 'assets' : 'observations');
-  return page('匯入／辨識／介接', { intro: '三種取得方式並行：檔案匯入、帳單辨識（須逐格確認）、自動介接。原始檔一律進佐證庫並記雜湊。' },
-    tabs([T('file', '觀測值匯入'), T('assets', '標的匯入'), T('ocr', '電費單辨識'), T('jobs', '匯入紀錄'), T('integrations', '介接狀態')], `#/imports?tab=${tab}`), body);
+  return page('匯入與辨識', { intro: '檔案匯入與帳單辨識（辨識結果須逐格確認）。原始檔一律進佐證庫並記雜湊。' },
+    tabs([T('file', '觀測值匯入'), T('assets', '標的匯入'), T('ocr', '電費單辨識'), T('jobs', '匯入紀錄'), isGlobalAdmin() ? T('integrations', '介接狀態') : null].filter(Boolean), `#/imports?tab=${tab}`), body);
 }
 
 async function fileTab(orgId, kind) {

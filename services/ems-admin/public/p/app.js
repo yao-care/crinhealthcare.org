@@ -18,9 +18,8 @@ import * as measures from './pages/measures.js';
 const A = 'org_admin';
 const NAV = [
   ['🖥 看板', [
-    ['#/board', '戰情看板', 'all'], ['#/dash/public', '全院公開進度', 'all'],
-    ['#/dash/management', '院區與單位進度', ['manager', A]], ['#/dash/energy', '油水電氣趨勢', ['manager', 'collector', 'reporter', A]],
-    ['#/board/settings', '戰情看板設定', [A]]]],
+    ['board', '戰情看板 ↗', 'all'], ['#/dash/public', '全院公開進度', 'all'],
+    ['#/dash/management', '院區與單位進度', ['manager', A]], ['#/dash/energy', '油水電氣趨勢', ['manager', 'collector', 'reporter', A]]]],
   ['📦 盤點', [
     ['#/mine', '我負責的項目', ['custodian']], ['#/inventory', '院所盤點', ['collector', A]],
     ['#/collect', '現場盤點', ['custodian', 'collector', A]], ['#/inbox', '資料收件匣', ['custodian', 'collector', A]],
@@ -31,10 +30,11 @@ const NAV = [
     ['#/observations', '數據紀錄與版本', ['reporter', A]]]],
   ['🧮 計算與申報', [
     ['#/indicators', '排放量與營運指標', ['reporter', A]], ['#/ghg', '溫室氣體盤查', ['reporter', A]],
-    ['#/measures', '節約能源措施', ['reporter', A]], ['#/reports', '申報與報告', ['reporter', 'approver', 'auditor', A]]]],
+    ['#/measures', '節約能源措施', ['reporter', A]], ['#/reports', '申報與報告', ['reporter', 'approver', 'auditor', A]],
+    ['#/audit', '電力健檢填報', ['reporter', A]]]],
   ['🏥 院所設定', [
     ['#/org/profile', '院所基本資料', [A]], ['#/org/operations', '營運數據', [A]],
-    ['#/admin/orgs', '組織院區與邊界', [A]], ['#/admin/users', '帳號與權限', [A]]]],
+    ['#/admin/orgs', '組織院區與邊界', [A]], ['#/admin/users', '帳號與權限', [A]], ['#/board/settings', '戰情看板設定', [A]]]],
   ['⚙️ 系統管理', [
     ['#/admin/factors', '係數與計算規則', 'sys'], ['#/admin/config', '門檻與設定', 'sys'], ['#/admin/templates', '報告模板', 'sys'],
     ['#/admin/integrations', '介接設定', 'sys'], ['#/admin/migration', '歷史資料移轉', 'sys'], ['#/admin/dictionary', '資料字典', 'sys'],
@@ -89,6 +89,8 @@ function shell() {
   const orgSel = h('select', { 'aria-label': '院所', onchange: (e) => { state.orgId = e.target.value; state.dirCache.clear(); try { localStorage.setItem('pf.org', state.orgId); } catch { /* 無痕模式 */ } buildNav(); refreshBell(); render(); } },
     orgs.map((o) => h('option', { value: o.id }, `${o.kind === 'group' ? '▣ ' : o.kind === 'branch' ? '　└ ' : ''}${o.name}`)));
   orgSel.value = state.orgId || '';
+  // 只有一家院所的人不需要切換：直接顯示院名
+  const orgBox = orgs.length > 1 ? orgSel : h('span', { class: 'pf-orgname' }, orgs[0]?.name || '');
   const yearSel = h('select', { 'aria-label': '年度', onchange: (e) => { state.year = Number(e.target.value); render(); } },
     Array.from({ length: 6 }, (_, i) => new Date().getFullYear() + 1 - i).map((y) => h('option', { value: y }, `${y}（民國 ${y - 1911}）`)));
   yearSel.value = state.year;
@@ -98,7 +100,7 @@ function shell() {
   const main = h('main', { class: 'pf-main', id: 'pfMain' });
   app.replaceChildren(h('div', { class: 'pf-app' },
     h('header', { class: 'pf-top' }, btn('☰', () => nav.classList.toggle('open'), 'ghost pf-navtoggle', { 'aria-label': '開關選單' }), h('span', { class: 'pf-brand' }, '油水電氣資料治理平台'),
-      orgSel, yearSel, h('div', { class: 'grow' }), todo, bell, h('span', { class: 'muted pf-small' }, state.me.user.display_name),
+      orgBox, yearSel, h('div', { class: 'grow' }), todo, bell, h('span', { class: 'muted pf-small' }, state.me.user.display_name),
       btn('帳號', () => go('#/me'), 'ghost'), btn('登出', logout, 'ghost')),
     nav, main));
   nav.addEventListener('click', (e) => { if (e.target.closest('a')) nav.classList.remove('open'); });
@@ -117,7 +119,11 @@ function buildNav() {
     // 系統管理員在「院所設定」與「系統管理」都會看到組織、帳號：只留系統管理那一份
     const list = title === '🏥 院所設定' && sys && !roles.has(A) ? [] : vis;
     if (!list.length) return null;
-    return h('div', h('h3', title), list.map(([href, label]) => h('a', { href }, label)));
+    // 戰情看板是對外的公開頁，一律另開視窗
+    const code = state.me.orgs.find((o) => o.id === state.orgId)?.code;
+    return h('div', h('h3', title), list.map(([href, label]) => (href === 'board'
+      ? (code ? h('a', { href: `https://crinhealthcare.org/${code}/`, target: '_blank', rel: 'noopener' }, label) : null)
+      : h('a', { href }, label))));
   }).filter(Boolean));
 }
 

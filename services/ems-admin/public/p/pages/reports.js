@@ -22,7 +22,7 @@ export function register() {
   route('/reports/:id', casePage, { title: '報告案件' });
 }
 
-const CRUMB = ['#/reports', '報告案件'];
+const CRUMB = ['#/reports', '申報與報告'];
 const CASE_STATUS = { draft: ['草稿', 'todo'], preparing: ['準備中', 'info'], in_review: ['審查中', 'info'], approved: ['已核准', 'ok'], locked: ['已封存', 'ok'], exported: ['已封存並匯出', 'ok'], submitted_manual: ['已記錄人工送件', 'ok'] };
 const RUN_STATUS = { draft: ['草稿', 'todo'], in_review: ['審查中', 'info'], returned: ['已退回', 'alert'], approved: ['已核准', 'ok'], locked: ['已封存', 'ok'], superseded: ['已被新版取代', ''] };
 const DS_STATUS = { draft: '草稿', in_review: '待核准', approved: '已核准', locked: '已定版', superseded: '已被新版取代' };
@@ -39,7 +39,7 @@ async function listPage() {
   const orgId = needOrg();
   const list = await get('report-cases', { orgId });
   const create = can('report.write') ? action('＋建立報告案件', () => createModal(orgId), 'primary') : null;
-  return page('報告案件', { crumbs: [CRUMB], actions: [create], intro: '每份報告依版本化模板取值，所有數字都來自定版資料集的採用值；封存後可重現同一結果。本系統只產出官方格式檔，送件仍須人工完成。' },
+  return page('申報與報告', { actions: [create], intro: '每份報告依版本化模板取值，所有數字都來自定版資料集的採用值；封存後可重現同一結果。本系統只產出官方格式檔，送件仍須人工完成。' },
     card(null, table([
       { label: '報告', render: (c) => link(`#/reports/${c.id}`, c.name) },
       { label: '模板', render: (c) => h('span', c.template_name, h('div', { class: 'pf-small muted' }, `${c.standard_version || ''} 模板 v${c.template_version}`)) },

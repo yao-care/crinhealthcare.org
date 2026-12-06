@@ -113,7 +113,14 @@ const hasOpenDraft = (rows) => rows.some((r) => ['draft', 'pending'].includes(r.
 
 // ════════════════ 組織院區與邊界 ════════════════
 async function orgsPage() {
-  const orgs = await get('orgs');
+  let orgs = await get('orgs');
+  // 院所只管自己這家與底下的院區／單位；上層的醫療體系與其他院所只有系統管理員看得到
+  const sys = isGlobalAdmin();
+  if (!sys && state.orgId) {
+    const keep = new Set([state.orgId]);
+    for (let grew = true; grew;) { grew = false; for (const o of orgs) if (o.parent_id && keep.has(o.parent_id) && !keep.has(o.id)) { keep.add(o.id); grew = true; } }
+    orgs = orgs.filter((o) => keep.has(o.id));
+  }
   const byParent = groupBy(orgs, (o) => o.parent_id || '');
   const ids = new Set(orgs.map((o) => o.id));
   const tree = [];
@@ -149,12 +156,12 @@ async function orgsPage() {
   let detail = null;
   if (orgId && cur && can('view.internal')) {
     const [sites, boundaries, plans] = await Promise.all([get(`orgs/${orgId}/sites`), get(`orgs/${orgId}/boundaries`), get(`orgs/${orgId}/plans`)]);
-    detail = [h('h2', `目前院所：${cur.name}`), siteCard(orgId, sites), boundaryCard(orgId, sites, boundaries), await planCard(orgId, boundaries, plans)];
+    detail = [sys ? h('h2', `目前院所：${cur.name}`) : null, siteCard(orgId, sites), boundaryCard(orgId, sites, boundaries), await planCard(orgId, boundaries, plans)];
   } else detail = note('在上方選擇院所後，可以維護該院所的院區、建物、邊界與盤點計畫。');
 
   return page('組織院區與邊界', { intro: '組織、院區、建物與營運邊界都有有效期間；改組時設定失效日，不刪除歷史。',
-    actions: [canAny('org.write') ? action('＋新增組織', () => newOrg(state.orgId && orgs.find((o) => o.id === state.orgId)?.kind === 'group' ? state.orgId : undefined), 'primary') : null] },
-  treeCard, detail);
+    actions: [sys && canAny('org.write') ? action('＋新增組織', () => newOrg(state.orgId && orgs.find((o) => o.id === state.orgId)?.kind === 'group' ? state.orgId : undefined), 'primary') : null] },
+  sys || tree.length > 1 ? treeCard : null, detail);
 }
 
 function siteCard(orgId, sites) {

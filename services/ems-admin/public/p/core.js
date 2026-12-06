@@ -153,6 +153,7 @@ export function form(fields, values = {}) {
 // ── 表格 ──
 // columns：{ label, key, num, render(row) → Node|string, cls }
 export function table(columns, rows, { empty = '沒有資料', onRow, rowClass } = {}) {
+  columns = columns.filter(Boolean);
   if (!rows?.length) return h('div', { class: 'pf-table-wrap' }, h('div', { class: 'pf-empty' }, empty));
   return h('div', { class: 'pf-table-wrap' }, h('table', { class: 'pf-table' },
     h('thead', h('tr', columns.map((c) => h('th', { class: c.num ? 'num' : '' }, c.label)))),

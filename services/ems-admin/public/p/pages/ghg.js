@@ -3,7 +3,7 @@ import { state, get, post, patch, api, h, route, page, card, table, link, chip, 
 import { blockView } from './reports.js';
 
 export function register() {
-  route('/ghg', ghg, { title: '溫室氣體盤查設定' });
+  route('/ghg', ghg, { title: '溫室氣體盤查' });
 }
 
 const CAT = ['', '一', '二', '三', '四', '五', '六'];
@@ -11,15 +11,15 @@ const sigChip = (r) => (r.significant === null ? chip('未評估', 'todo') : r.s
 
 async function ghg(_, qy) {
   const orgId = needOrg();
-  const tab = qy.tab || 'profile';
+  const tab = qy.tab || 'significance';
   const T = (k, l) => [`#/ghg?tab=${k}`, l];
   let body;
   if (tab === 'base') body = await baseTab(orgId);
-  else if (tab === 'profile') body = await profileTab(orgId);
   else if (tab === 'preview') body = await previewTab(orgId, qy);
   else body = await sigTab(orgId);
-  return page('溫室氣體盤查設定', { intro: `ISO 14064-1:2018 報告需要的顯著性評估、基準年與排放源資料。${state.year} 年度。` },
-    tabs([T('profile', '院所基本資料'), T('significance', '間接排放顯著性評估'), T('base', '基準年'), T('preview', '報告段落預覽')], `#/ghg?tab=${tab}`), body);
+  // 報告用的機關資料、組織描述等在「院所設定 › 院所基本資料」填（同一份資料），這裡不重複
+  return page('溫室氣體盤查', { intro: `ISO 14064-1:2018 報告需要的顯著性評估與基準年。組織描述、報告負責人等在「院所基本資料」填。${state.year} 年度。` },
+    tabs([T('significance', '間接排放顯著性評估'), T('base', '基準年'), T('preview', '報告段落預覽')], `#/ghg?tab=${tab}`), body);
 }
 
 async function sigTab(orgId) {
@@ -109,21 +109,5 @@ async function previewTab(orgId, qy) {
       '盤查邊界', select([['', '（未選）'], ...boundaries.map((b) => [b.id, `${b.name}（${b.kind}）`])], bnd, (v) => go({ bnd: v }))),
     note('這些段落會自動放進「組織溫室氣體盤查報告書」；狀態不是「實測」的段落會在送審時被擋下。'),
     Object.entries(T).map(([k, t]) => card(t, blocks[k] ? h('div', chip(blocks[k].state === 'measured' ? '完整' : '待補', blocks[k].state === 'measured' ? 'ok' : 'warn'), blockView(blocks[k])) : '—')));
-}
-
-async function profileTab(orgId) {
-  const d = await get('org-profile', { orgId });
-  const w = can('report.write', orgId);
-  const groups = d.groups || { ghg: '盤查報告說明' };
-  const fields = [];
-  for (const [g, title] of Object.entries(groups)) {
-    const list = Object.values(d.fields).filter((f) => (f.group || 'ghg') === g);
-    if (!list.length) continue;
-    fields.push({ type: 'heading', label: title });
-    for (const f of list) fields.push({ key: f.key, label: f.label, type: f.options ? 'select' : f.short ? 'text' : 'textarea', options: f.options, required: !!f.options, wide: !f.short, hint: [f.hint, f.default ? `沒填時使用：${f.default}` : ''].filter(Boolean).join('；'), readonly: !w });
-  }
-  const f = form(fields, d.data);
-  return card('院所基本資料', note('盤查報告、能源查核申報、環境部盤查登錄每年都要寫的資料，填一次之後自動帶入；個別報告仍可另外改寫。'), f.el,
-    w ? h('div', { class: 'pf-actions' }, action('儲存', async () => { const v = f.read(); if (!v) return; await api('org-profile', { method: 'PUT', body: { orgId, data: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x || ''])) } }); toast('已儲存'); }, 'primary')) : null);
 }
 

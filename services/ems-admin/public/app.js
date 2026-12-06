@@ -33,7 +33,15 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const QS = new URLSearchParams(location.search);
 const EMBED = window.top !== window.self ? (QS.get('embed') || '') : '';
 const EMBED_SEC = QS.get('sec') || '';
-if (EMBED) document.documentElement.classList.add('embed', `embed-${EMBED}`);
+if (EMBED) {
+  document.documentElement.classList.add('embed', `embed-${EMBED}`);
+  document.getElementById('toPlatform')?.remove();
+  // 畫面裡指到平台的連結（/p/#/...）在平台外框換頁，不另開分頁
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="/p/"]'); if (!a) return;
+    e.preventDefault(); window.top.location.href = a.getAttribute('href').replace('/p/#assets', '/p/#/assets');
+  }, true);
+}
 
 async function api(path, opts = {}) {
   const headers = { 'X-Requested-With': 'ems-admin', ...(opts.headers || {}) };
@@ -340,6 +348,12 @@ function scenSwitch(cur, onPick) {
 }
 
 function buildSections() {
+  // 平台的「電力健檢填報」：只放健檢的區塊與流程權責
+  if (EMBED === 'audit') {
+    const A = (window.EMSAudit?.spec()?.blocks || []).map((b) => ({ id: `a-${b.id}`, task: b.task === 'contact' ? 'contact' : 'audit', group: '', label: `${b.icon} ${b.label}`, audit: b.id }));
+    if (window.EMSAudit?.spec()) A.push({ task: 'progress', id: 'a-progress', group: '', label: '📄 流程與權責', progress: true });
+    return A;
+  }
   // 有盤點樹時：舊的點位貼紙、初始建檔、異動登錄、申報與報告、電力健檢填報都已併進盤點樹（平台資料），左欄只剩盤點與治理兩大項
   const S = INV_ON && !TREE_ON ? window.EMSInventory.sections() : [];
   const legacy = INV_ON;
@@ -849,8 +863,9 @@ function renderNav() {
   if (EMBED === 'inv' && TREE_ON) { list.append(window.EMSInvTree.navNode(activeId)); return; }
   if (EMBED === 'board' && TREE_ON) { list.append(govNav(counts)); return; }
   if (EMBED === 'one') return;
-  if (TREE_ON) list.append(window.EMSInvTree.navNode(activeId));
-  if (TREE_ON) list.append(govNav(counts));
+  const treeNav = TREE_ON && EMBED !== 'audit';
+  if (treeNav) list.append(window.EMSInvTree.navNode(activeId));
+  if (treeNav) list.append(govNav(counts));
   // 「常用欄位」的過濾只對看板維護有意義：健檢填報沒有色票與座標那種欄位
   const shown = SECTIONS.filter((s) => !s.gov && (s.task !== 'board' || MODE === 'all' || sectionHasCommon(s) || counts.get(s.id)));
   // 目前所在分區屬於舊版健檢時，次要入口自動展開，不然看不到自己在哪
@@ -1351,7 +1366,7 @@ async function loadHospital(opts = {}) {
   SECTIONS = buildSections();
   if (EMBED_SEC && !activeId) activeId = EMBED_SEC;
   if (EMBED === 'board' && TREE_ON && !sectionById(activeId)) activeId = 'gov';
-  if (!sectionById(activeId)) activeId = TREE_ON ? window.EMSInvTree.defaultSection() : SECTIONS[0]?.id || 'basic';
+  if (!sectionById(activeId)) activeId = TREE_ON && EMBED !== 'audit' ? window.EMSInvTree.defaultSection() : SECTIONS[0]?.id || 'basic';
 
   // 搜尋索引改在使用搜尋時才建（見 runSearch）
   renderNav(); rerenderPane(); updateDirtyBadge();

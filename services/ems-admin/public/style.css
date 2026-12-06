@@ -1707,6 +1707,7 @@ a.pf-tile:hover { border-color: var(--color-primary); }
 .pf-timeline time { color: var(--color-text-secondary); font-size: var(--text-xs); display: block; }
 .pf-login { max-width: 32rem; margin: 8vh auto; }
 .pf-bell { position: relative; }
+.pf-orgname { font-weight: 600; color: var(--color-text); }
 .pf-todo { display: inline-flex; align-items: center; gap: var(--space-xs); padding: var(--space-2xs) var(--space-sm); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text); text-decoration: none; font-weight: 600; }
 .pf-todo i { background: var(--color-alert-strong); color: var(--color-on-primary); border-radius: var(--radius-pill); font-style: normal; padding: 0 var(--space-xs); line-height: 1.4; }
 /* 嵌入的看板與院所盤點：填滿主畫面剩下的高度 */
@@ -1972,3 +1973,4 @@ button.mb-cell:hover, button.mb-head:hover, button.mb-env:hover { background: va
 .embed-inv .modeswitch, .embed-inv #mapBtn, .embed-inv #dirtyBadge, .embed-inv .topbar .actions, .embed-inv #statusBar,
 .embed-one .topbar, .embed-one .nav, .embed-one #statusBar { display: none; }
 @media (min-width: 1201px) { .embed-inv .topbar { display: none; } }
+.embed-one #crumb, .embed-audit .modeswitch, .embed-audit #mapBtn, .embed-audit #statusBar { display: none; }

@@ -1,30 +1,21 @@
-// 看板、院所盤點與院所設定的入口（2026-12-06 依權責重整左欄）
+// 首頁、院所盤點與院所設定的入口（2026-12-06 依權責重整左欄）
 // 院所盤點、戰情看板設定、院所基本資料、營運數據沿用原本的畫面（public/app.js），以 iframe 嵌入；
 // 那支程式只認院所帳號綁定的院所（session.hid），所以上方選的院所要跟帳號的院所一致才嵌得進來。
-import { state, get, h, route, page, card, table, link, chip, domainChip, fmtDate, note, can, btn } from '../core.js';
+import { state, get, h, route, page, card, table, link, chip, domainChip, fmtDate, note, can } from '../core.js';
 
 const org = () => state.me.orgs.find((o) => o.id === state.orgId);
 
 export function register() {
-  route('/', () => { history.replaceState(null, '', '#/board'); return board(); }, { title: '戰情看板' });
-  route('/board', board, { title: '戰情看板' });
   route('/board/settings', () => legacy('戰情看板設定', 'board'), { title: '戰情看板設定' });
   route('/inventory', (_, qy) => legacy('院所盤點', 'inv', qy.sec), { title: '院所盤點' });
   route('/org/profile', () => legacy('院所基本資料', 'one', 'tree:profile'), { title: '院所基本資料' });
   route('/org/operations', () => legacy('營運數據', 'one', 'tree:dom:activity'), { title: '營運數據' });
+  route('/audit', () => legacy('電力健檢填報', 'audit'), { title: '電力健檢填報' });
   route('/mine', mine, { title: '我負責的項目' });
 }
 
 function frame(src, title) {
   return h('iframe', { class: 'pf-embed', src, title, loading: 'lazy' });
-}
-
-async function board() {
-  const o = org();
-  if (!o || o.kind === 'group') return page('戰情看板', {}, note('請在上方選擇院所。'));
-  const url = `https://crinhealthcare.org/${o.code}/`;
-  return page(`戰情看板｜${o.name}`, { actions: [btn('另開視窗 ↗', () => window.open(url, '_blank', 'noopener'), 'ghost')] },
-    frame(url, `${o.name}戰情看板`));
 }
 
 function legacy(title, mode, sec) {

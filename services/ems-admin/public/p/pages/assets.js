@@ -3,11 +3,17 @@ import { state, get, post, patch, del, h, route, page, card, table, link, chip, 
   fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, formModal, modal, confirmBox, toast, can, setQuery, searchBox, select, needOrg, render, note, dl, tabs,
   metricName, metricOf, itemOf, assetTypeName, itemOptions, metricOptions, userOptions, download } from '../core.js';
 
+// 標的的上一層：盤點承辦／院所管理者回「院所盤點」，保管者回「我負責的項目」
+const backCrumb = () => {
+  const roles = state.me.orgs.find((o) => o.id === state.orgId)?.roles || [];
+  return roles.some((r) => r === 'collector' || r === 'org_admin') ? ['#/inventory', '院所盤點'] : ['#/mine', '我負責的項目'];
+};
+
 export function register() {
   route('/assets', list, { title: '標的台帳' });
   route('/assets/new', create, { title: '新增標的' });
   route('/assets/:id', detail, { title: '標的詳細' });
-  route('/observations', observations, { title: '數據檢視與版本' });
+  route('/observations', observations, { title: '數據紀錄與版本' });
   route('/observations/:id', observationDetail, { title: '觀測值詳細' });
 }
 
@@ -155,7 +161,7 @@ async function create(_, qy) {
   const orgId = needOrg();
   const [sites, assets, users] = await Promise.all([get(`orgs/${orgId}/sites`), get('assets', { orgId }), userOptions(orgId)]);
   const f = assetForm({ sites, assets, users, itemId: qy.itemId });
-  return page('新增標的', { crumbs: [['#/assets', '標的台帳'], '新增'], intro: '選盤點項目後只要填名稱（已自動帶入）和必要的專屬欄位；保管者不知道可以留空。' },
+  return page('新增標的', { crumbs: [backCrumb(), '新增'], intro: '選盤點項目後只要填名稱（已自動帶入）和必要的專屬欄位；保管者不知道可以留空。' },
     card(null, f.el, h('div', { class: 'pf-actions' }, action('儲存', async () => {
       const v = f.read(); if (!v) return;
       const r = await post('assets', { ...v, orgId });
@@ -208,7 +214,7 @@ async function detail({ id }, qy) {
   else if (tab === 'usage') body = usageTab(d);
   else body = historyTab(d);
 
-  return page(a.name, { crumbs: [['#/assets', '標的台帳'], a.name] }, header,
+  return page(a.name, { crumbs: [backCrumb(), a.name] }, header,
     tabs([T('overview', '概況'), T('data', '觀測值'), T('sources', `來源與保管者（${d.sources.length}）`), T('links', `上下層（${d.links.length}）`), T('usage', `成果用途（${usageN}）`), T('history', '異動歷程')], `#/assets/${id}?tab=${tab}`), body);
 }
 
@@ -359,7 +365,7 @@ async function observations(_, qy) {
     select([['', '全部品質'], ['pending_validation', '待檢核'], ['valid', '通過'], ['warning', '有警示'], ['invalid', '未通過'], ['superseded', '已取代']], qy.status, (v) => setQuery({ status: v })),
     select([['', '全部取得方式'], ['manual', '人工'], ['import', '匯入'], ['api', '介接'], ['ocr', '辨識'], ['legacy', '舊系統']], qy.method, (v) => setQuery({ method: v })),
     h('label', { class: 'pf-small' }, h('input', { type: 'checkbox', checked: !!qy.all, onchange: (e) => setQuery({ all: e.target.checked ? '1' : '' }) }), ' 含已取代版本'));
-  return page('數據檢視與版本', { intro: `原始觀測值不可覆寫；修正會產生新版本，舊版保留。${state.year} 年度。` }, bar, obsTableWithAsset(rows));
+  return page('數據紀錄與版本', { intro: `原始觀測值不可覆寫；修正會產生新版本，舊版保留。${state.year} 年度。` }, bar, obsTableWithAsset(rows));
 }
 function obsTableWithAsset(rows) {
   const t = obsTable(rows);
@@ -373,7 +379,7 @@ function obsTableWithAsset(rows) {
 async function observationDetail({ id }) {
   const o = await get(`observations/${id}`);
   const canFix = can('obs.write', o.org_id) && o.quality_status !== 'superseded';
-  return page(`${metricName(o.metric_code)}｜${fmtPeriod(o.period_start, o.period_end)}`, { crumbs: [['#/observations', '數據檢視'], ['#/assets/' + o.asset_id, '標的'], '觀測值'] },
+  return page(`${metricName(o.metric_code)}｜${fmtPeriod(o.period_start, o.period_end)}`, { crumbs: [['#/observations', '數據紀錄與版本'], ['#/assets/' + o.asset_id, '標的'], '觀測值'] },
     card('原始觀測', dl([['原始值', o.raw_value === null ? '—' : `${o.raw_value} ${o.raw_unit}`], ['標準值', o.value_std === null ? '—' : `${fmtNum(o.value_std, 6)} ${o.std_unit}`],
       ['值狀態', valueStateChip(o.value_state)], ['讀值型態', o.reading_kind], ['表計事件', o.meter_event], ['倍率', o.meter_multiplier], ['來源紀錄鍵', h('span', { class: 'pf-mono' }, o.source_record_key)],
       ['取得方式', o.method], ['品質', qualityChip(o.quality_status)], ['計量邊界說明', o.boundary_note], ['備註', o.note], ['提交', fmtTime(o.submitted_at)]]),

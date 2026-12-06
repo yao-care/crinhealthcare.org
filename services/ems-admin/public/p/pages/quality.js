@@ -1,4 +1,4 @@
-// 數據品質中心（PRD §8.2、§10）：檢核執行與結果、差異案件、待審核採用值、多來源並排比對。
+// 審核與定版（PRD §8.2、§10）：檢核執行與結果、差異案件、待審核採用值、多來源並排比對。
 import { state, get, post, h, route, page, card, table, link, chip, domainChip, valueStateChip, qualityChip, sevChip, fmtNum, fmtPeriod, fmtTime, fmtDate,
   action, btn, modal, formModal, form, userOptions, toast, can, setQuery, select, needOrg, render, note, dl, go, metricName, metricOptions, itemOf, inclEndToExcl } from '../core.js';
 
@@ -11,7 +11,6 @@ export function register() {
   route('/quality/compare/:assetId', comparePage, { title: '資料來源與差異審查' });
 }
 
-const CRUMB = ['#/quality/runs', '數據品質中心'];
 const caseStatusLabel = (s) => state.meta?.caseStatus?.[s] || s;
 const CASE_KIND = { open: 'todo', assigned: 'info', investigating: 'info', awaiting_evidence: 'warn', proposed: 'info', in_review: 'info', closed: 'ok', reopened: 'alert' };
 const caseStatusChip = (s) => chip(caseStatusLabel(s), CASE_KIND[s] || '');
@@ -44,7 +43,7 @@ async function runsPage() {
   const sevList = (s) => { const b = s?.bySeverity || {}; const ks = Object.keys(b); return ks.length ? h('span', ks.map((k) => [sevChip(k), ` ${b[k]} `])) : chip('無異常', 'ok'); };
   const ruleList = (s) => { const b = s?.byRule || {}; const ks = Object.keys(b); return ks.length ? ks.map((k) => `${k}×${b[k]}`).join('、') : '—'; };
   const scopeText = (sc) => [sc?.assetId ? `單一標的` : '全院', sc?.from && sc?.to ? fmtPeriod(sc.from, sc.to) : null].filter(Boolean).join('・');
-  return page('檢核規則與結果', { crumbs: [CRUMB, '檢核規則與結果'], actions: [run], intro: '檢核會依已發布的規則版本檢查觀測值（缺期、重複、跨來源差異、油槽平衡、異常跳動等），結果會更新觀測值的品質狀態並自動開立差異案件。' },
+  return page('檢核規則與結果', { actions: [run], intro: '檢核會依已發布的規則版本檢查觀測值（缺期、重複、跨來源差異、油槽平衡、異常跳動等），結果會更新觀測值的品質狀態並自動開立差異案件。' },
     can('validation.run') ? null : note('你沒有「執行檢核」權限，只能檢視過去的結果。'),
     card('執行紀錄', table([
       { label: '執行時間', render: (r) => link(`#/quality/runs/${r.id}`, fmtTime(r.started_at)) },
@@ -64,7 +63,7 @@ async function runPage({ id }, qy) {
   const sev = qy.severity || '';
   const rows = r.results.filter((x) => !sev || x.severity === sev);
   const b = r.summary?.bySeverity || {};
-  return page(`檢核結果 ${fmtTime(r.started_at)}`, { crumbs: [CRUMB, ['#/quality/runs', '檢核規則與結果'], '檢核結果'] },
+  return page(`檢核結果 ${fmtTime(r.started_at)}`, { crumbs: [['#/quality/runs', '檢核規則與結果'], '檢核結果'] },
     card('摘要', dl([['規則版本', `v${r.ruleset_version}`], ['觀測數', fmtNum(r.summary?.observations)], ['結果數', fmtNum(r.summary?.results)],
       ['依嚴重度', Object.keys(b).length ? h('span', Object.entries(b).map(([k, n]) => [sevChip(k), ` ${n} `])) : chip('無異常', 'ok')],
       ['依規則', Object.entries(r.summary?.byRule || {}).map(([k, n]) => `${k}×${n}`).join('、') || '—'], ['完成時間', fmtTime(r.finished_at)]])),
@@ -92,7 +91,7 @@ async function casesPage(_, qy) {
     h('label', { class: 'pf-small' }, h('input', { type: 'checkbox', checked: f.mine === '1', onchange: (e) => setQuery({ mine: e.target.checked ? '1' : '' }) }), ' 只看指派給我的'),
     f.status ? null : h('label', { class: 'pf-small' }, h('input', { type: 'checkbox', checked: f.all === '1', onchange: (e) => setQuery({ all: e.target.checked ? '1' : '' }) }), ' 含已結案'));
   const report = can('case.write') ? action('＋人工提報差異', () => reportCaseModal(orgId), 'primary') : null;
-  return page('差異案件', { crumbs: [CRUMB, '差異案件'], actions: [report], intro: '系統檢核發現或人工提報的資料差異。差異不會自動覆寫原始值，須提出採用方案並經審核。' },
+  return page('差異案件', { actions: [report], intro: '系統檢核發現或人工提報的資料差異。差異不會自動覆寫原始值，須提出採用方案並經審核。' },
     card(null, bar, table([
       { label: '嚴重度', render: (c) => sevChip(c.severity) },
       { label: '摘要', render: (c) => link(`#/quality/cases/${c.id}`, c.summary) },
@@ -191,7 +190,7 @@ async function casePage({ id }) {
   const impact = c.impact.length ? h('ul', c.impact.map((r) => h('li', link(`#/reports/${r.id}`, r.name), ' ', chip(RUN_STATUS[r.status] || r.status, r.status === 'locked' ? 'alert' : 'info')))) :
     h('p', { class: 'muted' }, '目前沒有報告引用此標的的採用值。');
 
-  return page(c.summary, { crumbs: [CRUMB, ['#/quality/cases', '差異案件'], '案件詳細'], actions },
+  return page(c.summary, { crumbs: [['#/quality/cases', '差異案件'], '案件詳細'], actions },
     closed ? note(`已結案：${c.resolution || '—'}`, '') : null,
     c.impact.some((r) => r.status === 'locked') ? note('已封存的報告引用了此標的的採用值；若結果需要變更，須開新版本資料集並重新產製報告。', 'warn') : null,
     card('案件摘要', dl([
@@ -288,7 +287,7 @@ async function reviewPage() {
         reason ? h('div', { class: 'pf-small muted' }, reason) : null);
     } },
   ], list, { empty: '目前沒有待審核的採用值' });
-  return page('待審核採用值', { crumbs: [CRUMB, '待審核採用值'], intro: '一般採用值由一位審核者核准；高影響（衍生值、估計值、跨來源差異大、數值很大）需兩位不同審核者，且都不可以是提出者。' },
+  return page('待審核採用值', { intro: '一般採用值由一位審核者核准；高影響（衍生值、估計值、跨來源差異大、數值很大）需兩位不同審核者，且都不可以是提出者。' },
     can('decision.review') ? null : note('你沒有「審核採用值」權限，只能檢視。', 'warn'), card(null, rows));
 }
 
@@ -302,7 +301,7 @@ async function comparePage({ assetId }, qy) {
   if (metric && !metricOpts.some(([m]) => m === metric)) metricOpts.unshift([metric, metricName(metric)]);
   const bar = h('div', { class: 'pf-bar' }, h('span', '指標'), select(metricOpts, metric, (v) => setQuery({ metric: v }), { 'aria-label': '指標' }),
     h('span', { class: 'muted pf-small' }, `期間：${state.year} 年（上方年度選單）`));
-  if (!metric) return page(`來源比對：${a.name}`, { crumbs: [CRUMB, ['#/assets/' + a.id, a.name], '來源比對'] }, card(null, note('此標的沒有可比對的指標')));
+  if (!metric) return page(`來源比對：${a.name}`, { crumbs: [['#/assets/' + a.id, a.name], '來源比對'] }, card(null, note('此標的沒有可比對的指標')));
   const [cmp, evidence] = await Promise.all([
     get(`assets/${assetId}/comparison`, { metric, from: `${state.year}-01-01`, to: `${state.year + 1}-01-01` }),
     get('evidence', { orgId: a.org_id, assetId }).catch(() => []),
@@ -328,7 +327,7 @@ async function comparePage({ assetId }, qy) {
       { label: '上傳', render: (e) => h('span', fmtDate(e.uploaded_at), h('div', { class: 'pf-small muted' }, e.uploaded_by_name || '')) },
     ], evidence) : h('p', { class: 'muted' }, '此標的沒有佐證文件'));
   const openCases = (detail.cases || []).filter((c) => c.status !== 'closed' && (!c.metric_code || cmp.peers?.includes(c.metric_code)));
-  return page(`來源比對：${a.name}`, { crumbs: [CRUMB, [`#/assets/${a.id}`, a.name], '來源比對'], actions: [btn('標的詳細', () => go(`#/assets/${a.id}`), 'ghost')] },
+  return page(`來源比對：${a.name}`, { crumbs: [[`#/assets/${a.id}`, a.name], '來源比對'], actions: [btn('標的詳細', () => go(`#/assets/${a.id}`), 'ghost')] },
     card(null, bar, (cmp.notes || []).map((t) => note(t)),
       cmp.peers?.length > 1 ? h('p', { class: 'muted pf-small' }, `同語意一起比對的指標：${cmp.peers.map(metricName).join('、')}`) : null,
       openCases.length ? h('p', '未結差異案件：', openCases.map((c) => [link(`#/quality/cases/${c.id}`, c.summary), ' '])) : null),
