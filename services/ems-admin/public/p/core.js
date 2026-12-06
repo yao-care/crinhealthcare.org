@@ -235,7 +235,7 @@ export async function render() {
   const path = currentPath();
   const r = routes.find((x) => x.re.test(path));
   const seq = ++renderSeq;
-  if (!r) { mainEl?.replaceChildren(h('div', { class: 'pf-card' }, h('h1', '找不到頁面'), link('#/board', '回看板'))); return; }
+  if (!r) { mainEl?.replaceChildren(h('div', { class: 'pf-card' }, h('h1', '找不到頁面'), link('#/dash/public', '回首頁'))); return; }
   const m = r.re.exec(path); const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
   if (navEl) {
     // 完全相符的項目優先（例：在「戰情看板設定」時不要連「戰情看板」一起亮）
@@ -251,6 +251,12 @@ export async function render() {
     const node = await r.render(params, currentQuery());
     if (seq !== renderSeq) return;
     mainEl.replaceChildren(node);
+    // 左欄沒有對應項目的頁面（標的、案件詳細…）：依麵包屑的第一層亮起所屬項目
+    if (navEl && !navEl.querySelector('a.on')) {
+      const up = mainEl.querySelector('.pf-crumb a')?.getAttribute('href');
+      const a = up && [...navEl.querySelectorAll('a')].find((x) => x.getAttribute('href') === up.split('?')[0]);
+      if (a) { a.classList.add('on'); const d = a.closest('details.pf-navgroup'); if (d) d.open = true; }
+    }
     document.title = `${r.title || '平台'}｜油水電氣資料治理平台`;
     mainEl.querySelector('h1')?.focus?.();
   } catch (e) {
