@@ -1,5 +1,5 @@
 // 溫室氣體盤查設定（ISO 14064-1:2018 第 9.3.1 條）：顯著性評估與類別 3–6 量化、基準年、報告段落預覽
-import { state, get, post, patch, api, h, route, page, card, table, link, chip, fmtNum, fmtTime, action, formModal, form, toast, can, needOrg, render, note, dl, tabs, select, confirmBox } from '../core.js';
+import { state, get, post, patch, api, h, route, page, card, table, link, chip, fmtNum, fmtTime, action, formModal, form, toast, can, needOrg, render, note, dl, tabs, select, confirmBox , fold, rowDetail } from '../core.js';
 import { blockView } from './reports.js';
 
 export function register() {
@@ -53,7 +53,8 @@ async function sigTab(orgId) {
     pending ? note(`尚有 ${pending} 項未評估；未評估完成前，盤查報告的「報告邊界」與「類別三～六」會標為缺漏。`, 'warn') : null,
     [1, 3, 4, 5, 6].map((c) => {
       const rows = d.rows.filter((r) => r.category === c); if (!rows.length) return null;
-      return card(d.categories[c], table([
+      const sig = rows.filter((r) => r.significant).length; const todo = rows.filter((r) => r.significant === null).length;
+      return fold(d.categories[c], `${rows.length} 項：顯著 ${sig}${todo ? `、未評估 ${todo}` : ''}`, table([
         { label: '項目', key: 'name' }, { label: '判定', render: sigChip }, { label: '理由', key: 'reason' },
         { label: '系統估算', render: estCell },
         { label: '已量化', render: (r) => (r.quantified ? chip('是', 'ok') : '否') }, { label: 'tCO₂e', num: true, render: (r) => fmtNum(r.value_tco2e, 4) },

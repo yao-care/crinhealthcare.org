@@ -1,6 +1,6 @@
 // 資料集與定版（PRD §6.4、§10.4）＋排放量與營運指標試算（PRD §13）
 import { state, get, post, h, route, page, card, table, link, chip, domainChip, valueStateChip, qualityChip, fmtNum, fmtPeriod, fmtTime, fmtDate,
-  action, btn, modal, formModal, form, toast, can, setQuery, select, needOrg, render, note, dl, go, tabs, metricName, itemOf, inclEndToExcl } from '../core.js';
+  action, btn, modal, formModal, form, toast, can, setQuery, select, needOrg, render, note, dl, go, tabs, metricName, itemOf, inclEndToExcl , fold, rowDetail } from '../core.js';
 
 export function register() {
   route('/datasets', listPage, { title: '資料集與定版' });
@@ -242,21 +242,28 @@ async function indicatorsPage(_, qy) {
   const entries = Object.entries(r.results).sort(([a], [b]) => (a < b ? -1 : 1));
   const sections = GROUPS.map(([prefix, title]) => {
     const rows = entries.filter(([c]) => c.startsWith(prefix));
-    return rows.length ? card(`${title}（${rows.length}）`, indicatorTable(rows)) : null;
+    return rows.length ? fold(`${title}（${rows.length}）`, groupHint(rows), indicatorTable(rows)) : null;
   });
   const other = entries.filter(([c]) => !GROUPS.some(([p]) => c.startsWith(p)));
   return page('排放量與營運指標', { actions: [dsSel, btn('資料集', () => go(`#/datasets/${pick.id}`), 'ghost')],
     intro: '依資料集的採用值與已發布的係數、計算規則試算。點「看計算過程」可展開公式、輸入、係數與版本。缺漏與不適用會明示，不會當作 0。' },
     pick.status !== 'locked' ? note('此資料集尚未定版：以下為試算結果，正式報告須引用定版資料集。', 'warn') : null,
-    sections, other.length ? card(`其他（${other.length}）`, indicatorTable(other)) : null,
-    card('使用的版本', dl([['資料集', `v${r.dataset.version}（${DS_STATUS[r.dataset.status]?.[0] || r.dataset.status}）`], ['資料集雜湊', r.dataset.hash ? h('span', { class: 'pf-mono' }, r.dataset.hash) : '—'],
+    sections, other.length ? fold(`其他（${other.length}）`, groupHint(other), indicatorTable(other)) : null,
+    fold('使用的版本', null, dl([['資料集', `v${r.dataset.version}（${DS_STATUS[r.dataset.status]?.[0] || r.dataset.status}）`], ['資料集雜湊', r.dataset.hash ? h('span', { class: 'pf-mono' }, r.dataset.hash) : '—'],
       ['係數版本', Object.entries(r.factorVersions || {}).map(([k, v]) => `${k} v${v}`).join('、') || '—'],
       ['規則版本', Object.entries(r.ruleVersions || {}).map(([k, v]) => `${k} v${v}`).join('、') || '—']])));
 }
 
+// 收合時的摘要：有幾項已算出、幾項缺漏
+function groupHint(rows) {
+  const has = rows.filter(([, x]) => x.value !== null && x.value !== undefined).length;
+  const miss = rows.filter(([, x]) => x.value_state === 'missing').length;
+  return `已算出 ${has} 項${miss ? `、缺漏 ${miss} 項` : ''}`;
+}
+
 function indicatorTable(rows) {
   const t = table([
-    { label: '指標', render: ([code, x]) => h('span', x.rule?.name || code, h('div', { class: 'pf-small muted pf-mono' }, code)) },
+    { label: '指標', render: ([code, x]) => h('span', { title: code }, x.rule?.name || code) },
     { label: '數值', num: true, render: ([, x]) => (x.masked ? chip('需敏感欄位權限') : x.value === null || x.value === undefined ? '—' : fmtNum(x.value, 4)) },
     { label: '單位', render: ([, x]) => x.unit || '—' },
     { label: '狀態', render: ([, x]) => valueStateChip(x.value_state) },

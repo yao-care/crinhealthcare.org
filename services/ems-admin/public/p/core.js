@@ -269,6 +269,18 @@ export function page(title, { crumbs = [], actions = [], intro } = {}, ...body) 
   );
 }
 export const card = (title, ...kids) => h('section', { class: 'pf-card' }, title ? h('h2', title) : null, kids);
+// 預設收合的區塊：標題列＋一句摘要，點開才看明細（畫面不要一次攤開全部）
+export const fold = (title, hint, ...kids) => h('details', { class: 'pf-card pf-fold' },
+  h('summary', h('h2', title), hint ? h('span', { class: 'muted pf-small' }, hint) : null), kids);
+// 表格列的「詳細」：在該列下方插入一列放補充內容，再按一次收起
+export function rowDetail(label, make) {
+  return btn(label, (e) => {
+    const b = e.target; const tr = b.closest('tr'); const next = tr.nextElementSibling;
+    if (next?.classList.contains('pf-rowdetail')) { next.remove(); b.textContent = label; return; }
+    tr.after(h('tr', { class: 'pf-rowdetail' }, h('td', { colspan: String(tr.children.length) }, make())));
+    b.textContent = '收合';
+  }, 'pf-link');
+}
 export function tabs(items, active) {
   return h('nav', { class: 'pf-tabs' }, items.map(([href, label]) => h('a', { href, class: href === active ? 'on' : '' }, label)));
 }

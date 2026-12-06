@@ -1,6 +1,6 @@
 // 審核與定版（PRD §8.2、§10）：檢核執行與結果、差異案件、待審核採用值、多來源並排比對。
 import { state, get, post, h, route, page, card, table, link, chip, domainChip, valueStateChip, qualityChip, sevChip, fmtNum, fmtPeriod, fmtTime, fmtDate,
-  action, btn, modal, formModal, form, userOptions, toast, can, setQuery, select, needOrg, render, note, dl, go, metricName, metricOptions, itemOf, inclEndToExcl } from '../core.js';
+  action, btn, modal, formModal, form, userOptions, toast, can, setQuery, select, needOrg, render, note, dl, go, metricName, metricOptions, itemOf, inclEndToExcl , fold, rowDetail } from '../core.js';
 
 export function register() {
   route('/quality/runs', runsPage, { title: '檢核規則與結果' });
@@ -267,14 +267,13 @@ async function reviewPage() {
     { label: '標的', render: (x) => h('span', x.domain ? [domainChip(x.domain), ' '] : null, link(`#/assets/${x.asset_id}`, x.asset_name)) },
     { label: '指標', render: (x) => x.metric_name || metricName(x.metric_code) },
     { label: '期間', render: (x) => fmtPeriod(x.period_start, x.period_end) },
-    { label: '類型', render: (x) => DECISION_TYPE[x.decision_type] || x.decision_type },
     { label: '採用值', num: true, render: (x) => (x.value === null || x.value === undefined ? '—' : valueText(x.value, x.unit)) },
-    { label: '值狀態', render: (x) => valueStateChip(x.value_state) },
     { label: '影響', render: (x) => (x.impact === 'high' ? h('span', chip('高影響・雙人覆核', 'alert'), x.status === 'first_approved' ? h('div', { class: 'pf-small muted' }, `一審：${x.reviewer1_name || '—'}`) : null) : chip('一般')) },
-    { label: '提出者', render: (x) => h('span', x.proposed_by_name || '—', h('div', { class: 'pf-small muted' }, fmtTime(x.proposed_at))) },
-    { label: '理由', key: 'reason' },
-    { label: '方法', render: (x) => (jsonText(x.method) ? h('div', { class: 'pf-trace' }, jsonText(x.method)) : '—') },
-    { label: '資料集／案件', render: (x) => h('span', link(`#/datasets/${x.dataset_id}`, x.dataset_name || '資料集'), x.case_id ? [' ', link(`#/quality/cases/${x.case_id}`, '案件')] : null) },
+    { label: '', render: (x) => rowDetail('詳細', () => dl([
+      ['類型', DECISION_TYPE[x.decision_type] || x.decision_type], ['值狀態', valueStateChip(x.value_state)],
+      ['提出者', `${x.proposed_by_name || '—'}　${fmtTime(x.proposed_at)}`], ['理由', x.reason || '—'],
+      ['方法', jsonText(x.method) ? h('div', { class: 'pf-trace' }, jsonText(x.method)) : '—'],
+      ['資料集／案件', h('span', link(`#/datasets/${x.dataset_id}`, x.dataset_name || '資料集'), x.case_id ? [' ', link(`#/quality/cases/${x.case_id}`, '案件')] : null)]])) },
     { label: '審核', render: (x) => {
       const ok = can('decision.review', x.org_id) && x.canReview;
       const reason = !can('decision.review', x.org_id) ? '你沒有此院所的審核權限' : why(x);

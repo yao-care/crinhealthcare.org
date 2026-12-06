@@ -1,6 +1,6 @@
 // 統整資訊看板（PRD §9）：公開／管理／報告／設備能源四層。
 // 數字一律由後端算好；公開層後端已去除費用、識別碼、聯絡人，這裡也不另外拼湊明細。
-import { state, get, h, route, page, card, table, link, chip, domainChip, sevChip, kpiRow, bars, note, select, setQuery, fmtNum, fmtDate, fmtTime, progress, orgName } from '../core.js';
+import { state, get, h, route, page, card, table, link, chip, domainChip, sevChip, kpiRow, bars, note, select, setQuery, fmtNum, fmtDate, fmtTime, progress, orgName , fold, rowDetail } from '../core.js';
 
 const D4 = ['oil', 'water', 'electricity', 'gas'];
 const KPIS = [
@@ -66,8 +66,7 @@ async function publicDash(_, qy) {
       tile(b.discrepancies?.overdue, '逾期差異案件', b.discrepancies?.overdue ? 'alert' : ''),
       tile(b.usage?.reports, '已引用成果的報告')),
     card('整體進度', kpiBlock(t, b.definitions), defsNote(b.definitions)),
-    h('h2', '油、水、電、氣'),
-    domainCards(b.byDomain, b.definitions, false),
+    fold('油、水、電、氣', '四個面向分開看', domainCards(b.byDomain, b.definitions, false)),
     multiOrg() ? card('各院所進度', table([
       { label: '院所', key: 'org' },
       { label: '標的', key: 'assets', num: true }, { label: '適用', key: 'applicable', num: true },
@@ -89,15 +88,14 @@ async function managementDash(_, qy) {
       tile(b.discrepancies?.overdue, '逾期差異案件', b.discrepancies?.overdue ? 'alert' : ''),
       tile(b.usage?.reports, '已引用成果的報告'), tile(b.usage?.candidateOnly, '候選用途（尚未實際引用）')),
     card('整體進度', kpiBlock(t, b.definitions), defsNote(b.definitions)),
-    h('h2', '油、水、電、氣'),
-    domainCards(b.byDomain, b.definitions, true),
+    fold('油、水、電、氣', '四個面向分開看', domainCards(b.byDomain, b.definitions, true)),
     multiOrg() ? card('各院所進度', table([
       { label: '院所', key: 'org' },
       { label: '標的', key: 'assets', num: true }, { label: '適用', key: 'applicable', num: true },
       { label: '需求', key: 'requirements', num: true }, { label: '已取得', key: 'acquired', num: true },
       ...rateCols,
     ], b.sites || [], { empty: '目前範圍內沒有院所資料' })) : null,
-    h('h2', '優先處理'),
+    fold('優先處理', `保管者未知 ${(bl.unknownOwner || []).length}・逾期待辦 ${(bl.overdueTasks || []).length}・高風險差異 ${(bl.highCases || []).length}`,
     h('div', { class: 'pf-cols' },
       card(`保管者未知的適用標的（${(bl.unknownOwner || []).length}）`, table([
         { label: '面向', render: (a) => domainChip(a.domain) },
@@ -111,14 +109,14 @@ async function managementDash(_, qy) {
       { label: '嚴重度', render: (c) => sevChip(c.severity) },
       { label: '摘要', render: (c) => link(`#/quality/cases/${c.id}`, c.summary || '（未填摘要）') },
       { label: '標的', key: 'asset_name' }, { label: '截止日', render: (c) => fmtDate(c.due_date) },
-    ], bl.highCases || [], { empty: '沒有未結的高／緊急差異案件' })),
-    card('差異處理績效',
+    ], bl.highCases || [], { empty: '沒有未結的高／緊急差異案件' }))),
+    fold('差異處理績效', `${state.year} 年已結案 ${b.casePerformance?.closed ?? 0}`,
       h('div', { class: 'pf-tiles' },
         tile(b.casePerformance?.closed, `${state.year} 年已結案`), tile(b.casePerformance?.avgCloseDays, '平均結案天數'),
         ...['critical', 'high', 'medium', 'low'].map((s) => tile(sev[s] || 0, `未結·${{ critical: '緊急', high: '高', medium: '中', low: '低' }[s]}`, s === 'critical' || s === 'high' ? (sev[s] ? 'alert' : '') : ''))),
     ),
     b.costs === null || b.costs === undefined ? note('費用彙總需要「檢視敏感欄位」權限（範圍內每一家院所都要有），目前不顯示。')
-      : card('費用彙總（已核准／定版採用值）', table([
+      : fold('費用彙總（已核准／定版採用值）', null, table([
         { label: '指標', key: 'name' }, { label: '代碼', key: 'code', cls: 'pf-mono' }, { label: '合計（元）', num: true, render: (r) => fmtNum(r.total, 0) },
       ], b.costs, { empty: '本年度還沒有已核准的費用採用值' })));
 }
