@@ -242,6 +242,8 @@ export async function render() {
     const links = [...navEl.querySelectorAll('a')]; const hrefOf = (a) => a.getAttribute('href').slice(1);
     const exact = links.some((a) => hrefOf(a) === path);
     for (const a of links) a.classList.toggle('on', exact ? hrefOf(a) === path : hrefOf(a) !== '/' && path.startsWith(hrefOf(a) + '/'));
+    // 左欄分組：目前所在頁面的那一組展開，其他組維持使用者自己開合的狀態
+    for (const d of navEl.querySelectorAll('details.pf-navgroup')) if (d.querySelector('a.on')) d.open = true;
   }
   if (!mainEl) return;
   mainEl.replaceChildren(h('p', { class: 'muted' }, '載入中…'));

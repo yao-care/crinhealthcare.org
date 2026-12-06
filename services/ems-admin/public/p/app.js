@@ -122,7 +122,8 @@ function buildNav() {
     if (!list.length) return null;
     // 戰情看板是對外的公開頁，一律另開視窗
     const code = state.me.orgs.find((o) => o.id === state.orgId)?.code;
-    return h('div', h('h3', title), list.map(([href, label]) => (href === 'board'
+    // 每組預設收合，只展開目前所在頁面那一組（core.js render 時會自動打開）
+    return h('details', { class: 'pf-navgroup' }, h('summary', h('h3', title)), list.map(([href, label]) => (href === 'board'
       ? (code ? h('a', { href: `https://crinhealthcare.org/${code}/`, target: '_blank', rel: 'noopener' }, label) : null)
       : h('a', { href }, label))));
   }).filter(Boolean));
