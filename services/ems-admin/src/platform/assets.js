@@ -169,6 +169,7 @@ export function listAssets(ctx, f = {}) {
   if (f.workStatus) { where.push('a.work_status = ?'); p.push(f.workStatus); }
   if (f.applicability) { where.push('a.applicability = ?'); p.push(f.applicability); }
   if (f.ownerStatus) { where.push('a.owner_status = ?'); p.push(f.ownerStatus); }
+  if (f.mine === '1' || f.mine === true) { where.push('a.owner_user_id = ?'); p.push(ctx.userId); }
   if (f.itemId) { where.push('a.item_id = ?'); p.push(f.itemId); }
   if (!f.includeDisabled) where.push("a.status <> 'archived'");
   if (f.q) { where.push('(a.name LIKE ? OR a.external_key LIKE ? OR a.location LIKE ? OR i.name LIKE ?)'); const s = `%${f.q}%`; p.push(s, s, s, s); }

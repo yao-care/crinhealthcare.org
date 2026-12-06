@@ -234,9 +234,14 @@ export async function render() {
   const path = currentPath();
   const r = routes.find((x) => x.re.test(path));
   const seq = ++renderSeq;
-  if (!r) { mainEl?.replaceChildren(h('div', { class: 'pf-card' }, h('h1', '找不到頁面'), link('#/', '回工作台'))); return; }
+  if (!r) { mainEl?.replaceChildren(h('div', { class: 'pf-card' }, h('h1', '找不到頁面'), link('#/board', '回看板'))); return; }
   const m = r.re.exec(path); const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-  if (navEl) for (const a of navEl.querySelectorAll('a')) a.classList.toggle('on', path === a.getAttribute('href').slice(1) || (a.getAttribute('href') !== '#/' && path.startsWith(a.getAttribute('href').slice(1) + '/')));
+  if (navEl) {
+    // 完全相符的項目優先（例：在「戰情看板設定」時不要連「戰情看板」一起亮）
+    const links = [...navEl.querySelectorAll('a')]; const hrefOf = (a) => a.getAttribute('href').slice(1);
+    const exact = links.some((a) => hrefOf(a) === path);
+    for (const a of links) a.classList.toggle('on', exact ? hrefOf(a) === path : hrefOf(a) !== '/' && path.startsWith(hrefOf(a) + '/'));
+  }
   if (!mainEl) return;
   mainEl.replaceChildren(h('p', { class: 'muted' }, '載入中…'));
   try {

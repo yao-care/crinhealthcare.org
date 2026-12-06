@@ -126,7 +126,7 @@ route('POST', '/api/v1/units', '新增單位（config.write）', (ctx, { body })
 });
 
 // ── 標的 ──
-route('GET', '/api/v1/assets', '標的台帳（篩選：orgId、domain、workStatus、applicability、ownerStatus、q）', (ctx, { query }) => A.listAssets(ctx, query));
+route('GET', '/api/v1/assets', '標的台帳（篩選：orgId、domain、workStatus、applicability、ownerStatus、mine=1 只列自己保管、q）', (ctx, { query }) => A.listAssets(ctx, query));
 route('POST', '/api/v1/assets', '新增標的（一物一碼）', (ctx, { body }) => A.createAsset(ctx, body));
 route('GET', '/api/v1/assets/:id', '標的詳細：歷程、上下層、來源、觀測摘要、成果引用', (ctx, { params, query }) => {
   const a = A.getAsset(ctx, params.id);

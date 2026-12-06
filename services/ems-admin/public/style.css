@@ -1707,6 +1707,10 @@ a.pf-tile:hover { border-color: var(--color-primary); }
 .pf-timeline time { color: var(--color-text-secondary); font-size: var(--text-xs); display: block; }
 .pf-login { max-width: 32rem; margin: 8vh auto; }
 .pf-bell { position: relative; }
+.pf-todo { display: inline-flex; align-items: center; gap: var(--space-xs); padding: var(--space-2xs) var(--space-sm); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text); text-decoration: none; font-weight: 600; }
+.pf-todo i { background: var(--color-alert-strong); color: var(--color-on-primary); border-radius: var(--radius-pill); font-style: normal; padding: 0 var(--space-xs); line-height: 1.4; }
+/* 嵌入的看板與院所盤點：填滿主畫面剩下的高度 */
+.pf-embed { display: block; width: 100%; height: calc(100dvh - 11rem); min-height: 30rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-paper); }
 .pf-bell i { position: absolute; top: 0; right: 0; background: var(--color-alert-strong); color: var(--color-on-primary); border-radius: var(--radius-pill); font-size: var(--text-xs); font-style: normal; padding: 0 var(--space-xs); line-height: 1.4; }
 .pf-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(32rem, 100vw); background: var(--color-paper); box-shadow: var(--shadow-drawer); z-index: 60; overflow-y: auto; padding: var(--space-lg); }
 .pf-link { background: none; border: none; color: var(--color-primary-dark); text-decoration: underline; padding: 0; min-height: auto; cursor: pointer; font: inherit; }
@@ -1961,3 +1965,10 @@ button.mb-cell:hover, button.mb-head:hover, button.mb-env:hover { background: va
 .pf-inbox-log li { padding: var(--space-2xs) 0; border-bottom: 1px solid var(--color-border-soft); overflow-wrap: anywhere; }
 .pf-inbox-log li.err { color: var(--color-alert-dark); }
 .pf-actions-inline { display: inline-flex; flex-wrap: wrap; gap: var(--space-xs); }
+
+/* ── 嵌在平台 /p/ 的 iframe 裡（app.js 的 EMBED）：帳號、登出、前往平台由平台外框負責 ── */
+.embed .topbar .who, .embed #logoutBtn, .embed #toPlatform, .embed #stagesBar { display: none; }
+/* 院所盤點與單一分區：資料直接存進平台，沒有「送出並上線」，也沒有看板欄位切換 */
+.embed-inv .modeswitch, .embed-inv #mapBtn, .embed-inv #dirtyBadge, .embed-inv .topbar .actions, .embed-inv #statusBar,
+.embed-one .topbar, .embed-one .nav, .embed-one #statusBar { display: none; }
+@media (min-width: 1201px) { .embed-inv .topbar { display: none; } }

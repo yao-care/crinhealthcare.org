@@ -1,6 +1,7 @@
 // 平台入口：登入、改密碼、外框（頂列＋選單）、載入各頁面模組。
 import { state, api, get, post, h, $, btn, action, toast, route, render, mountShell, go, currentPath, form, can, isGlobalAdmin, fmtTime, link } from './core.js';
 import * as workbench from './pages/workbench.js';
+import * as hub from './pages/hub.js';
 import * as assets from './pages/assets.js';
 import * as sources from './pages/sources.js';
 import * as collect from './pages/collect.js';
@@ -12,18 +13,33 @@ import * as admin from './pages/admin.js';
 import * as ghg from './pages/ghg.js';
 import * as measures from './pages/measures.js';
 
-// PRD §15 選單；need＝需要的動作（任一院所有即顯示）
+// 左欄依權責（2026-12-06）：每個人只看到自己角色要用的項目，一人多角色取聯集。
+// roles：本院角色任一符合就顯示；sys：只有全平台系統管理員。
+const A = 'org_admin';
 const NAV = [
-  ['首頁', [['#/', '🏠 我的工作台', 'view.internal'], ['#/feedback', '🌱 我的盤點成果與引用']]],
-  ['油水電氣盤點管理', [['#/assets', '📋 標的台帳', 'view.internal'], ['#/collect', '📱 現場盤點', 'obs.write'], ['#/sources', '🔎 資料來源與追查', 'view.internal'],
-    ['#/imports', '📥 匯入／辨識／介接', 'import.write'], ['#/observations', '📈 數據檢視與版本', 'view.internal'], ['#/evidence', '🗂 佐證文件庫', 'view.internal'], ['#/inbox', '📮 資料收件匣', 'obs.write']]],
-  ['數據品質中心', [['#/quality/runs', '✅ 檢核規則與結果', 'view.internal'], ['#/quality/cases', '⚖️ 差異案件', 'view.internal'],
-    ['#/quality/review', '🖊 待審核採用值', 'decision.review'], ['#/datasets', '🔒 資料集與定版', 'view.internal']]],
-  ['報告與成果', [['#/reports', '📑 報告案件', 'view.internal'], ['#/indicators', '🧮 排放量與營運指標', 'view.internal'], ['#/ghg', '🌍 溫室氣體盤查設定', 'view.internal'], ['#/measures', '💡 節約能源措施', 'view.internal']]],
-  ['統整資訊看板', [['#/dash/public', '📊 全院公開進度'], ['#/dash/management', '🏢 院區與單位進度', 'view.management'], ['#/dash/report', '🗒 報告準備', 'view.internal'], ['#/dash/energy', '⚡ 油水電氣趨勢', 'view.internal']]],
-  ['系統管理', [['#/admin/orgs', '🏥 組織院區與邊界', 'org.write'], ['#/admin/users', '👥 帳號與權限', 'user.manage'], ['#/admin/dictionary', '📚 資料字典', 'view.internal'],
-    ['#/admin/factors', '🧪 係數與計算規則', 'view.internal'], ['#/admin/templates', '🧾 報告模板', 'view.internal'], ['#/admin/config', '⚙️ 門檻與設定', 'view.internal'],
-    ['#/admin/integrations', '🔌 介接', 'integration.write'], ['#/admin/migration', '🗃 歷史資料移轉', 'import.write'], ['#/admin/audit', '🧾 稽核日誌', 'audit.read'], ['#/admin/backups', '💾 備份與還原', 'backup.run']]],
+  ['🖥 看板', [
+    ['#/board', '戰情看板', 'all'], ['#/dash/public', '全院公開進度', 'all'],
+    ['#/dash/management', '院區與單位進度', ['manager', A]], ['#/dash/energy', '油水電氣趨勢', ['manager', 'collector', 'reporter', A]],
+    ['#/board/settings', '戰情看板設定', [A]]]],
+  ['📦 盤點', [
+    ['#/mine', '我負責的項目', ['custodian']], ['#/inventory', '院所盤點', ['collector', A]],
+    ['#/collect', '現場盤點', ['custodian', 'collector', A]], ['#/inbox', '資料收件匣', ['custodian', 'collector', A]],
+    ['#/imports', '匯入與辨識', ['collector', A]], ['#/evidence', '佐證文件庫', ['collector', 'auditor', A]], ['#/sources', '資料來源與追查', ['collector', A]]]],
+  ['✅ 審核與定版', [
+    ['#/quality/review', '待審核採用值', ['reviewer', A]], ['#/quality/cases', '差異案件', ['reviewer', 'reporter', A]],
+    ['#/quality/runs', '檢核規則與結果', ['reporter', A]], ['#/datasets', '資料集與定版', ['reviewer', 'reporter', A]],
+    ['#/observations', '數據紀錄與版本', ['reporter', A]]]],
+  ['🧮 計算與申報', [
+    ['#/indicators', '排放量與營運指標', ['reporter', A]], ['#/ghg', '溫室氣體盤查', ['reporter', A]],
+    ['#/measures', '節約能源措施', ['reporter', A]], ['#/reports', '申報與報告', ['reporter', 'approver', 'auditor', A]]]],
+  ['🏥 院所設定', [
+    ['#/org/profile', '院所基本資料', [A]], ['#/org/operations', '營運數據', [A]],
+    ['#/admin/orgs', '組織院區與邊界', [A]], ['#/admin/users', '帳號與權限', [A]]]],
+  ['⚙️ 系統管理', [
+    ['#/admin/factors', '係數與計算規則', 'sys'], ['#/admin/config', '門檻與設定', 'sys'], ['#/admin/templates', '報告模板', 'sys'],
+    ['#/admin/integrations', '介接設定', 'sys'], ['#/admin/migration', '歷史資料移轉', 'sys'], ['#/admin/dictionary', '資料字典', 'sys'],
+    ['#/admin/orgs', '組織院區與邊界', 'sys'], ['#/admin/users', '帳號與權限', 'sys'],
+    ['#/admin/audit', '稽核日誌', ['auditor', 'sys']], ['#/admin/backups', '備份與還原', 'sys']]],
 ];
 
 const app = $('#app');
@@ -48,7 +64,7 @@ function loginView() {
   f.el.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
   app.replaceChildren(h('div', { class: 'pf-login pf-card' }, h('h1', '油水電氣資料治理平台'),
     h('p', { class: 'muted' }, '請以個人帳號登入（院所共用帳號也可登入，登入後請替同仁建立個人帳號）。'), f.el, err,
-    h('div', { class: 'pf-actions' }, btn('登入', submit, 'primary')), h('p', { class: 'muted pf-small' }, link('/', '前往舊版：電力健檢填報、能源盤點、看板維護'))));
+    h('div', { class: 'pf-actions' }, btn('登入', submit, 'primary'))));
 }
 
 function passwordView() {
@@ -70,18 +86,19 @@ function shell() {
     const saved = (() => { try { return localStorage.getItem('pf.org'); } catch { return null; } })();
     state.orgId = orgs.find((o) => o.id === saved)?.id || orgs.find((o) => o.kind !== 'group')?.id || orgs[0]?.id || null;
   }
-  const orgSel = h('select', { 'aria-label': '院所', onchange: (e) => { state.orgId = e.target.value; state.dirCache.clear(); try { localStorage.setItem('pf.org', state.orgId); } catch { /* 無痕模式 */ } buildNav(); render(); } },
+  const orgSel = h('select', { 'aria-label': '院所', onchange: (e) => { state.orgId = e.target.value; state.dirCache.clear(); try { localStorage.setItem('pf.org', state.orgId); } catch { /* 無痕模式 */ } buildNav(); refreshBell(); render(); } },
     orgs.map((o) => h('option', { value: o.id }, `${o.kind === 'group' ? '▣ ' : o.kind === 'branch' ? '　└ ' : ''}${o.name}`)));
   orgSel.value = state.orgId || '';
   const yearSel = h('select', { 'aria-label': '年度', onchange: (e) => { state.year = Number(e.target.value); render(); } },
     Array.from({ length: 6 }, (_, i) => new Date().getFullYear() + 1 - i).map((y) => h('option', { value: y }, `${y}（民國 ${y - 1911}）`)));
   yearSel.value = state.year;
+  const todo = h('a', { class: 'pf-todo', href: '#/todo', id: 'todoLink' }, '待辦', h('i', { class: 'pf-hidden', id: 'todoN' }));
   const bell = h('button', { type: 'button', class: 'ghost pf-bell', 'aria-label': '通知', onclick: openNotifications }, '🔔', h('i', { class: 'pf-hidden', id: 'bellN' }));
   const nav = h('nav', { class: 'pf-nav', id: 'pfNav', 'aria-label': '主選單' });
   const main = h('main', { class: 'pf-main', id: 'pfMain' });
   app.replaceChildren(h('div', { class: 'pf-app' },
     h('header', { class: 'pf-top' }, btn('☰', () => nav.classList.toggle('open'), 'ghost pf-navtoggle', { 'aria-label': '開關選單' }), h('span', { class: 'pf-brand' }, '油水電氣資料治理平台'),
-      orgSel, yearSel, h('div', { class: 'grow' }), bell, h('span', { class: 'muted pf-small' }, state.me.user.display_name),
+      orgSel, yearSel, h('div', { class: 'grow' }), todo, bell, h('span', { class: 'muted pf-small' }, state.me.user.display_name),
       btn('帳號', () => go('#/me'), 'ghost'), btn('登出', logout, 'ghost')),
     nav, main));
   nav.addEventListener('click', (e) => { if (e.target.closest('a')) nav.classList.remove('open'); });
@@ -92,14 +109,24 @@ function shell() {
 
 function buildNav() {
   const nav = $('#pfNav');
+  const roles = new Set(state.me.orgs.find((o) => o.id === state.orgId)?.roles || []);
+  const sys = isGlobalAdmin();
+  const show = (need) => need === 'all' || (need === 'sys' ? sys : need.some((r) => (r === 'sys' ? sys : roles.has(r))));
   nav.replaceChildren(...NAV.map(([title, items]) => {
-    const vis = items.filter(([, , need]) => !need || can(need) || (need === 'view.internal' && isGlobalAdmin()));
-    if (!vis.length) return null;
-    return h('div', h('h3', title), vis.map(([href, label]) => h('a', { href }, label)));
-  }).filter(Boolean), state.me.legacyHid ? h('div', h('h3', '舊版入口'), h('a', { href: '/' }, '🔋 健檢填報、能源盤點、看板維護')) : null);
+    const vis = items.filter(([, , need]) => show(need));
+    // 系統管理員在「院所設定」與「系統管理」都會看到組織、帳號：只留系統管理那一份
+    const list = title === '🏥 院所設定' && sys && !roles.has(A) ? [] : vis;
+    if (!list.length) return null;
+    return h('div', h('h3', title), list.map(([href, label]) => h('a', { href }, label)));
+  }).filter(Boolean));
 }
 
 async function refreshBell() {
+  try {
+    const c = state.orgId ? await get('workbench', { orgId: state.orgId }).catch(() => ({})) : {};
+    const t = (c.myTodo || 0) + (can('decision.review') ? c.pendingReview || 0 : 0);
+    const tn = $('#todoN'); if (tn) { tn.textContent = String(t); tn.classList.toggle('pf-hidden', !t); }
+  } catch { /* 忽略 */ }
   try {
     const n = await get('notifications', { unread: '1' });
     const el = $('#bellN'); if (!el) return;
@@ -128,7 +155,7 @@ async function boot() {
   render();
 }
 
-for (const m of [workbench, assets, sources, collect, quality, datasets, reports, dash, admin, ghg, measures]) m.register?.();
+for (const m of [hub, workbench, assets, sources, collect, quality, datasets, reports, dash, admin, ghg, measures]) m.register?.();
 
 // 自己的帳號
 route('/me', async () => {

@@ -25,6 +25,16 @@ const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
+// 舊版入口已併入平台 /p/：這支程式只在平台的 iframe 裡跑，顯示其中一塊。
+//   embed=inv   院所盤點（左欄只有盤點樹）
+//   embed=board 戰情看板設定（左欄只有治理）
+//   embed=one   單一分區、沒有左欄（sec 指定，例：tree:profile 院所基本資料、tree:dom:activity 營運數據）
+// 直接開 / 的人一律轉到平台。
+const QS = new URLSearchParams(location.search);
+const EMBED = window.top !== window.self ? (QS.get('embed') || '') : '';
+const EMBED_SEC = QS.get('sec') || '';
+if (EMBED) document.documentElement.classList.add('embed', `embed-${EMBED}`);
+
 async function api(path, opts = {}) {
   const headers = { 'X-Requested-With': 'ems-admin', ...(opts.headers || {}) };
   // FormData 的 Content-Type 必須讓瀏覽器自己帶（要含 boundary），不能手動指定
@@ -836,6 +846,9 @@ function renderNav() {
   list.textContent = '';
   let lastGroup = null, lastTask = null;
   // 盤點樹放最上面（油水電氣；電分台電與分區），下面才是看板維護
+  if (EMBED === 'inv' && TREE_ON) { list.append(window.EMSInvTree.navNode(activeId)); return; }
+  if (EMBED === 'board' && TREE_ON) { list.append(govNav(counts)); return; }
+  if (EMBED === 'one') return;
   if (TREE_ON) list.append(window.EMSInvTree.navNode(activeId));
   if (TREE_ON) list.append(govNav(counts));
   // 「常用欄位」的過濾只對看板維護有意義：健檢填報沒有色票與座標那種欄位
@@ -1336,6 +1349,8 @@ async function loadHospital(opts = {}) {
   if (!opts.skipDraft) await maybeRestoreDraft();   // 草稿會換掉 DATA，所以要先於分區計算
 
   SECTIONS = buildSections();
+  if (EMBED_SEC && !activeId) activeId = EMBED_SEC;
+  if (EMBED === 'board' && TREE_ON && !sectionById(activeId)) activeId = 'gov';
   if (!sectionById(activeId)) activeId = TREE_ON ? window.EMSInvTree.defaultSection() : SECTIONS[0]?.id || 'basic';
 
   // 搜尋索引改在使用搜尋時才建（見 runSearch）
@@ -1503,8 +1518,12 @@ window.addEventListener('beforeunload', (e) => {
 $('formRoot').addEventListener('submit', (e) => e.preventDefault());
 
 async function boot() {
+  if (!EMBED) { location.replace('/p/'); return; }
   const { status, body } = await api('/api/me');
-  if (status === 200 && body?.ok && body.platform && !body.hid) { location.href = '/p/'; return; }
+  if (status === 200 && body?.ok && body.platform && !body.hid) {
+    $('boot').replaceChildren(el('p', { class: 'muted', text: '這一頁要用院所的帳號開啟（系統管理員帳號沒有綁定院所）。' })); return;
+  }
+  if (status !== 200 || !body?.ok) { window.top.location.reload(); return; }   // 平台的登入逾時，回到平台登入
   if (status === 200 && body?.ok) { showEditor(body); await loadHospital(); }
   else showLogin();
 }
