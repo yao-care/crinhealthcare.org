@@ -94,13 +94,14 @@ function shell() {
   const yearSel = h('select', { 'aria-label': '年度', onchange: (e) => { state.year = Number(e.target.value); render(); } },
     Array.from({ length: 6 }, (_, i) => new Date().getFullYear() + 1 - i).map((y) => h('option', { value: y }, `${y}（民國 ${y - 1911}）`)));
   yearSel.value = state.year;
+  // 院所共用帳號的名稱就是院名，上方已顯示院名，不再重複
   const todo = h('a', { class: 'pf-todo', href: '#/todo', id: 'todoLink' }, '待辦', h('i', { class: 'pf-hidden', id: 'todoN' }));
   const bell = h('button', { type: 'button', class: 'ghost pf-bell', 'aria-label': '通知', onclick: openNotifications }, '🔔', h('i', { class: 'pf-hidden', id: 'bellN' }));
   const nav = h('nav', { class: 'pf-nav', id: 'pfNav', 'aria-label': '主選單' });
   const main = h('main', { class: 'pf-main', id: 'pfMain' });
   app.replaceChildren(h('div', { class: 'pf-app' },
     h('header', { class: 'pf-top' }, btn('☰', () => nav.classList.toggle('open'), 'ghost pf-navtoggle', { 'aria-label': '開關選單' }), h('span', { class: 'pf-brand' }, '油水電氣資料治理平台'),
-      orgBox, yearSel, h('div', { class: 'grow' }), todo, bell, h('span', { class: 'muted pf-small' }, state.me.user.display_name),
+      orgBox, yearSel, h('div', { class: 'grow' }), todo, bell, state.me.user.display_name && !orgs.some((o) => o.name === state.me.user.display_name) ? h('span', { class: 'muted pf-small' }, state.me.user.display_name) : null,
       btn('帳號', () => go('#/me'), 'ghost'), btn('登出', logout, 'ghost')),
     nav, main));
   nav.addEventListener('click', (e) => { if (e.target.closest('a')) nav.classList.remove('open'); });
