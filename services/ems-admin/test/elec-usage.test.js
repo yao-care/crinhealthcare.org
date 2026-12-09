@@ -144,3 +144,16 @@ test('收集表拆成 A、B 檔：合併成一本，頁籤、字串、樣式不�
   assert.equal(Number(sheets.get('冷媒').cells.get('B2')), 1.25);
   assert.equal(sheets.get('滅火器').cells.get('A1'), 'CO₂');
 });
+
+test('收集表匯出：只留指定頁籤、拿掉內嵌圖片', async () => {
+  const { buildWorkbook, pruneWorkbook, readWorkbook, unzip } = await import('../src/xlsx.js');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const { buffer } = buildWorkbook([{ name: '填表說明', rows: [['說明']] }, { name: '用電量', rows: [['月份'], ['114年1月']], images: [{ data: png, ext: 'png', col: 3, row: 1 }] }, { name: '冷媒', rows: [['R-32']] }]);
+  const all = pruneWorkbook(buffer, { images: false });
+  assert.deepEqual([...readWorkbook(all).sheets.keys()], ['填表說明', '用電量', '冷媒']);
+  assert.ok(![...unzip(all).keys()].some((k) => /^xl\/(media|drawings)\//.test(k)));
+  const one = pruneWorkbook(buffer, { keep: new Set(['冷媒']), images: false });
+  const s = readWorkbook(one).sheets;
+  assert.deepEqual([...s.keys()], ['冷媒']);
+  assert.equal(s.get('冷媒').cells.get('A1'), 'R-32');
+});

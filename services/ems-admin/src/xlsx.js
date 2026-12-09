@@ -524,3 +524,69 @@ export function mergeWorkbooks(aBuf, bBuf) {
   A.set('[Content_Types].xml', Buffer.from(aCt, 'utf8'));
   return zip(A);
 }
+
+// ── 修剪活頁簿：只留指定的工作表（keep 為 null 全留），images=false 時拿掉內嵌圖片 ──
+// 用在收集表匯出：總表要跟原檔欄位一樣但不帶佐證圖片；保管者只拿自己負責項目的頁籤。
+export function pruneWorkbook(buf, { keep = null, images = true } = {}) {
+  const F = unzip(buf);
+  const txt = (p) => F.get(p)?.toString('utf8') ?? '';
+  const attr = (s, n) => new RegExp(`\\b${n}="([^"]*)"`).exec(s)?.[1];
+  const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const relsPath = (p) => { const i = p.lastIndexOf('/'); return `${p.slice(0, i)}/_rels/${p.slice(i + 1)}.rels`; };
+  const resolve = (base, t) => { if (t.startsWith('/')) return t.slice(1); const parts = base.split('/').slice(0, -1); for (const seg of t.split('/')) { if (seg === '..') parts.pop(); else if (seg !== '.') parts.push(seg); } return parts.join('/'); };
+  let wb = txt('xl/workbook.xml'); let rels = txt('xl/_rels/workbook.xml.rels'); let ct = txt('[Content_Types].xml');
+  const relOf = (id) => [...rels.matchAll(/<Relationship\b[^>]*\/>/g)].map((m) => m[0]).find((r) => attr(r, 'Id') === id);
+  const dropPart = (p) => { F.delete(p); F.delete(relsPath(p)); ct = ct.replace(new RegExp(`<Override\\b[^>]*PartName="/${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`), ''); };
+  const sheets = [...wb.matchAll(/<sheet\b[^>]*\/>/g)].map((m) => m[0]);
+  const idx = new Map(); let n = 0;
+  const kept = [];
+  sheets.forEach((s, i) => {
+    const name = unesc(attr(s, 'name'));
+    const rel = relOf(attr(s, 'r:id'));
+    const path = rel && resolve('xl/workbook.xml', attr(rel, 'Target'));
+    if (keep && !keep.has(name)) {
+      wb = wb.replace(s, ''); if (rel) { rels = rels.replace(rel, ''); dropPart(path); }
+      return;
+    }
+    idx.set(i, n++); kept.push(path);
+  });
+  if (!kept.length) throw new Error('沒有可匯出的工作表');
+  // 列印範圍等：被拿掉的工作表那幾個名稱一起拿掉，其餘重排 localSheetId
+  wb = wb.replace(/<definedName\b[^>]*>[\s\S]*?<\/definedName>/g, (d) => {
+    const l = attr(d, 'localSheetId');
+    if (l != null) return idx.has(Number(l)) ? d.replace(/localSheetId="\d+"/, `localSheetId="${idx.get(Number(l))}"`) : '';
+    return d;
+  }).replace(/<definedNames>\s*<\/definedNames>/, '');
+  wb = wb.replace(/\bactiveTab="\d+"/, 'activeTab="0"').replace(/\bfirstSheet="\d+"/, 'firstSheet="0"');
+  kept.forEach((p, i) => {
+    if (!p || !F.has(p)) return;
+    let x = F.get(p).toString('utf8').replace(/\btabSelected="1"/g, '');
+    if (i === 0) x = x.replace(/<sheetView\b/, '<sheetView tabSelected="1"');
+    if (!images) {
+      const rp = relsPath(p);
+      if (F.has(rp)) {
+        let rx = F.get(rp).toString('utf8');
+        for (const m of [...rx.matchAll(/<Relationship\b[^>]*\/>/g)]) {
+          if (!/\/drawing$/.test(attr(m[0], 'Type') || '')) continue;
+          const id = attr(m[0], 'Id');
+          x = x.replace(new RegExp(`<drawing\\b[^>]*r:id="${id}"[^>]*/>`), '');
+          rx = rx.replace(m[0], '');
+        }
+        if (!/<Relationship\b/.test(rx)) F.delete(rp); else F.set(rp, Buffer.from(rx, 'utf8'));
+      }
+    }
+    F.set(p, Buffer.from(x, 'utf8'));
+  });
+  // 沒有工作表再用到的繪圖與圖片清掉
+  const used = new Set();
+  const walk = (p) => { const rp = relsPath(p); if (!F.has(rp)) return; for (const m of F.get(rp).toString('utf8').matchAll(/<Relationship\b[^>]*\/>/g)) { if (/TargetMode="External"/.test(m[0])) continue; const t = resolve(p, attr(m[0], 'Target')); if (!used.has(t)) { used.add(t); walk(t); } } };
+  for (const p of kept) if (p) walk(p);
+  for (const p of [...F.keys()]) if (/^xl\/(drawings|media)\/[^/]+$/.test(p) && !used.has(p)) dropPart(p);
+  if (F.has('xl/calcChain.xml')) { dropPart('xl/calcChain.xml'); rels = rels.replace(/<Relationship\b[^>]*calcChain[^>]*\/>/, ''); }
+  // 文件屬性裡的工作表清單會跟實際對不上，拿掉（Excel 開檔會自己重建）
+  if (F.has('docProps/app.xml')) F.set('docProps/app.xml', Buffer.from(txt('docProps/app.xml').replace(/<HeadingPairs>[\s\S]*?<\/HeadingPairs>/, '').replace(/<TitlesOfParts>[\s\S]*?<\/TitlesOfParts>/, ''), 'utf8'));
+  F.set('xl/workbook.xml', Buffer.from(wb, 'utf8'));
+  F.set('xl/_rels/workbook.xml.rels', Buffer.from(rels, 'utf8'));
+  F.set('[Content_Types].xml', Buffer.from(ct, 'utf8'));
+  return zip(F);
+}

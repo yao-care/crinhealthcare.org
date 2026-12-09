@@ -226,8 +226,8 @@ async function workbooks() {
     ...(r.skipped || []).map((t) => h('li', { class: 'pf-err' }, `未匯入：${t}`))]);
   // A、B 等拆檔視為同一份收集表：頁籤合併，列在左邊導覽列「活動數據收集表」底下
   const sheets = rows.length ? await get('collect-workbooks/sheets', { orgId }) : [];
-  return page('活動數據收集表', { intro: '院方彙整的 Excel（拆成多個檔也合成一份），各頁籤列在左邊導覽列，點了看內容與附圖。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）；匯出時以原檔為範本，資料格換成系統裡的最新值。' },
-    card(`頁籤（${sheets.length}）`, rows.length && (can('export.download') || can('view.internal')) ? h('div', { class: 'pf-bar' }, btn('📥 匯出 Excel（合併成一本）', () => download('exports/collect-workbook', { orgId }), 'primary')) : null, sheets.length ? h('ol', { class: 'pf-xl-index' }, sheets.map((sh, i) => h('li', link(`#/workbooks/${i + 1}`, sh.name), sh.images ? h('span', { class: 'muted pf-small' }, ` 附圖 ${sh.images} 張`) : null)))
+  return page('活動數據收集表', { intro: '院方彙整的 Excel（拆成多個檔也合成一份），各頁籤列在左邊導覽列，點了看內容與附圖。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）、附圖存成佐證；匯出總表的頁籤與欄位跟原檔相同，資料格換成系統裡的最新值，不帶附圖。' },
+    card(`頁籤（${sheets.length}）`, rows.length && (can('export.download') || can('view.internal')) ? h('div', { class: 'pf-bar' }, btn('📥 匯出總表 xlsx', () => download('exports/collect-workbook', { orgId }), 'primary')) : null, sheets.length ? h('ol', { class: 'pf-xl-index' }, sheets.map((sh, i) => h('li', link(`#/workbooks/${i + 1}`, sh.name), sh.images ? h('span', { class: 'muted pf-small' }, ` 附圖 ${sh.images} 張`) : null)))
       : h('p', { class: 'muted' }, '還沒有上傳收集表')),
     card('原始檔', table([
       { label: '檔案', render: (e) => evidenceLink(e) },
@@ -251,5 +251,6 @@ async function workbookSheet({ n }) {
   if (!sh) return page('活動數據收集表', { crumbs: [['#/workbooks', '活動數據收集表']] }, card('', h('p', { class: 'muted' }, '找不到這個頁籤，可能已重新上傳收集表')));
   const wb = await get(`evidence/${sh.evidenceId}/sheets`);
   const data = wb.sheets.find((s) => s.name === sh.name);
-  return page(sh.name, { crumbs: [['#/workbooks', '活動數據收集表']], intro: `來源：${sh.filename}` }, sheetBody(data, sh.evidenceId));
+  return page(sh.name, { crumbs: [['#/workbooks', '活動數據收集表']], intro: `來源：${sh.filename}`,
+    actions: can('export.download') || can('view.internal') ? [btn('📥 下載這個頁籤 xlsx', () => download('exports/collect-workbook', { orgId, sheets: sh.name }))] : [] }, sheetBody(data, sh.evidenceId));
 }

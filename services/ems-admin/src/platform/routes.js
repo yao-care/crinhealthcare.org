@@ -232,6 +232,7 @@ route('GET', '/api/v1/evidence/:id/sheet-image/:n', 'Excel 佐證內嵌圖片', 
 // ── 活動數據收集表（院方彙整 Excel，多頁籤）：上傳即匯入、以原檔為範本匯出 ──
 route('GET', '/api/v1/collect-workbooks', '已匯入的活動數據收集表（orgId）', (ctx, { query }) => CW.listCollectWorkbooks(ctx, { orgId: query.orgId }));
 route('GET', '/api/v1/collect-workbooks/sheets', '收集表合併後的頁籤清單（A、B 拆檔合成一份）：orgId', (ctx, { query }) => CW.collectSheets(ctx, { orgId: query.orgId }));
+route('GET', '/api/v1/collect-workbooks/asset-sheets', '各標的對應的收集表頁籤：orgId、mine', (ctx, { query }) => CW.assetSheets(ctx, { orgId: query.orgId, mine: query.mine === '1' }));
 route('POST', '/api/v1/collect-workbooks', '上傳活動數據收集表並匯入（multipart：file、orgId）', async (ctx, { req }) => {
   const { fields, file } = await multipart(req);
   if (!file) throw bad('沒有檔案');
@@ -242,7 +243,7 @@ route('POST', '/api/v1/collect-workbooks', '上傳活動數據收集表並匯入
 }, { multipart: true });
 route('POST', '/api/v1/collect-workbooks/:id/import', '重新匯入已上傳的收集表', (ctx, { params, body }) => CW.importCollectWorkbook(ctx, { orgId: body.orgId, evidenceId: params.id }));
 route('GET', '/api/v1/exports/collect-workbook', '活動數據收集表 Excel（以院方原檔為範本，所有頁籤保留，資料格換成系統值；不給 evidenceId 時 A、B 拆檔合成一本）：orgId、evidenceId', async (ctx, { query, res }) => {
-  const { buffer, filename } = query.evidenceId ? await CW.exportCollectWorkbook(ctx, { orgId: query.orgId, evidenceId: query.evidenceId, year: query.year }) : await CW.exportCollectWorkbookMerged(ctx, { orgId: query.orgId, year: query.year });
+  const { buffer, filename } = query.evidenceId ? await CW.exportCollectWorkbook(ctx, { orgId: query.orgId, evidenceId: query.evidenceId, year: query.year }) : await CW.exportCollectWorkbookMerged(ctx, { orgId: query.orgId, year: query.year, sheets: query.sheets ? String(query.sheets).split(',') : null, assetIds: query.assetIds ? String(query.assetIds).split(',') : null, mine: query.mine === '1' });
   res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buffer.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'private, no-store' });
   res.end(buffer); return RAW;
 });

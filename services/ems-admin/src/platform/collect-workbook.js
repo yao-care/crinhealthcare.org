@@ -6,7 +6,7 @@
 import { q, insert, update, newId, nowIso, audit, parseJson, tx } from './db.js';
 import { assertCan } from './authz.js';
 import { bad, notFound } from './util.js';
-import { readWorkbook, patchWorkbook, unzip, zip, parseRef, toRef, mergeWorkbooks } from '../xlsx.js';
+import { readWorkbook, patchWorkbook, unzip, zip, parseRef, toRef, mergeWorkbooks, pruneWorkbook } from '../xlsx.js';
 import { storeEvidence } from './evidence.js';
 import { addObservation } from './observations.js';
 import { linkEvidence } from './evidence.js';
@@ -375,8 +375,32 @@ function workbookParts(ctx, orgId) {
   for (const f of listCollectWorkbooks(ctx, { orgId })) if (!latest.has(f.filename)) latest.set(f.filename, f);
   return [...latest.values()].sort((a, b) => a.filename.localeCompare(b.filename));
 }
+// 盤點項目對應收集表的頁籤（保管者只下載自己負責的那幾頁）
+const SHEET_OF_ITEM = { 'ELE-GRID': ['用電量'], 'GAS-LPG': ['廚房瓦斯'], 'GAS-NG': ['廚房瓦斯'], 'WAT-SEPTIC': ['水肥-人時彙整表'], 'ACT-STAFF': ['水肥-人時彙整表'],
+  'WAT-TAP': ['用水量'], 'GAS-MED': ['醫用氣體'], 'ACT-WASTE': ['廢棄物'], 'REF-WASTE': ['廢棄物'], 'OIL-GEN': ['柴油(緊急發電機)'], 'OIL-VEH': ['公務車汽柴油'], 'GAS-REF': ['冷媒'], 'GAS-FIRE': ['滅火器'] };
+export function sheetsForAsset(a) {
+  const code = a.item_code || q.get('SELECT code FROM inventory_items WHERE id = ?', a.item_id)?.code;
+  const out = [...(SHEET_OF_ITEM[code] || [])];
+  if (a.asset_type === 'vehicle_ac') out.push('公務車汽柴油'); // 車用冷媒記在公務車頁
+  return out;
+}
+// 每個標的對應的頁籤（只列收集表裡真的有的頁籤）
+export async function assetSheets(ctx, { orgId, mine }) {
+  assertCan(ctx, 'view.internal', orgId);
+  const have = new Set((await collectSheets(ctx, { orgId })).map((x) => x.name));
+  const list = q.all(`SELECT * FROM assets WHERE org_id = ? AND status = 'active'${mine ? ' AND owner_user_id = ?' : ''}`, orgId, ...(mine ? [ctx.userId] : []));
+  return Object.fromEntries(list.map((a) => [a.id, sheetsForAsset(a).filter((n) => have.has(n))]).filter(([, v]) => v.length));
+}
 // 匯出合併成一本：每個拆檔各自填好系統值，再把後面檔案的頁籤接到第一份後面（同名頁籤留前面那份）
-export async function exportCollectWorkbookMerged(ctx, { orgId, year }) {
+// sheets：只留這幾個頁籤；assetIds／mine：依盤點項目換算頁籤。匯出一律不帶內嵌圖片（佐證在系統裡看），欄位與原檔相同
+export async function exportCollectWorkbookMerged(ctx, { orgId, year, sheets, assetIds, mine }) {
+  let keep = sheets?.length ? new Set(sheets) : null;
+  if (assetIds?.length || mine) {
+    const list = mine ? q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND owner_user_id = ?", orgId, ctx.userId)
+      : q.all(`SELECT * FROM assets WHERE org_id = ? AND id IN (${assetIds.map(() => '?').join(',')})`, orgId, ...assetIds);
+    keep = new Set(list.flatMap(sheetsForAsset));
+    if (!keep.size) throw bad('這些項目在收集表裡沒有對應的頁籤');
+  }
   const files = workbookParts(ctx, orgId);
   if (!files.length) throw notFound('活動數據收集表範本');
   let out = null; let filled = 0; let name = '';
@@ -385,7 +409,8 @@ export async function exportCollectWorkbookMerged(ctx, { orgId, year }) {
     filled += r.filled || 0;
     if (!out) { out = r.buffer; name = f.filename.replace(/\.xlsx$/i, '').replace(/[_-]?[A-Z]$/, ''); } else out = mergeWorkbooks(out, r.buffer);
   }
-  return { buffer: out, filename: `${name}_系統匯出_${new Date().toISOString().slice(0, 10)}.xlsx`, filled };
+  const part = keep ? `_${[...keep].join('、').slice(0, 40)}` : '';
+  return { buffer: pruneWorkbook(out, { keep, images: false }), filename: `${name}${part}_系統匯出_${new Date().toISOString().slice(0, 10)}.xlsx`, filled };
 }
 export async function collectSheets(ctx, { orgId }) {
   const files = workbookParts(ctx, orgId);
