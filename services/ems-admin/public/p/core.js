@@ -340,7 +340,7 @@ async function workbookView(id) {
     const width = Math.max(1, ...sh.rows.map((r) => r.length));
     grid.replaceChildren(sh.rows.length ? h('table', h('thead', h('tr', h('th', ''), Array.from({ length: width }, (_, c) => h('th', colName(c))))),
       h('tbody', sh.rows.map((r, ri) => (r.some((v) => v !== '') ? h('tr', h('th', String(ri + 1)), Array.from({ length: width }, (_, c) => {
-        const v = r[c] ?? ''; return h('td', { class: typeof v === 'number' ? 'num' : '' }, typeof v === 'number' ? v.toLocaleString('zh-TW', { maximumFractionDigits: 4 }) : String(v));
+        const v = r[c] ?? ''; return h('td', { class: typeof v === 'number' ? 'num' : '' }, v === '' ? '' : h('div', typeof v === 'number' ? v.toLocaleString('zh-TW', { maximumFractionDigits: 4 }) : String(v)));
       })) : null)))) : h('p', { class: 'muted' }, '這個工作表沒有資料'));
     pics.replaceChildren(...(sh.images.length ? [h('p', { class: 'pf-small muted' }, `本頁籤附圖 ${sh.images.length} 張（點圖片可放大）`),
       ...sh.images.map((im) => h('figure', { class: 'pf-drawer-page' }, h('img', { src: `/api/v1/evidence/${id}/sheet-image/${im.n}`, alt: im.caption || `${sh.name} 第 ${im.no} 張圖`, loading: 'lazy',
