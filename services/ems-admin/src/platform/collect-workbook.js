@@ -6,7 +6,7 @@
 import { q, insert, update, newId, nowIso, audit, parseJson, tx } from './db.js';
 import { assertCan } from './authz.js';
 import { bad, notFound } from './util.js';
-import { readWorkbook, patchWorkbook, unzip, zip, parseRef, toRef } from '../xlsx.js';
+import { readWorkbook, patchWorkbook, unzip, zip, parseRef, toRef, mergeWorkbooks } from '../xlsx.js';
 import { storeEvidence } from './evidence.js';
 import { addObservation } from './observations.js';
 import { linkEvidence } from './evidence.js';
@@ -240,12 +240,25 @@ export async function importCollectWorkbook(ctx, { orgId, evidenceId }) {
     water = q.get('SELECT * FROM assets WHERE id = ?', created.id || created);
   }
   sheetAsset.用水量 = water;
+  // 圖說寫了哪台設備就掛哪個標的（GP1～3 → 該台發電機；R-32、R-410A… → 該冷媒的標的），沒寫才用工作表預設
+  const assetFor = (im) => {
+    const c = String(im.caption || '');
+    const gp = /GP\s*(\d)/i.exec(c); if (gp) { const g = gens.find((x) => x.name.includes(`GP${gp[1]}`)); if (g) return g; }
+    if (/公務車空調|車用空調/.test(c)) return vac || sheetAsset[im.sheet];
+    const rf = /R-?\s?(\d{2,3}[A-Za-z]?)/.exec(c);
+    if (rf && !/冷卻水塔/.test(c)) { const code = `R-${rf[1]}`.toLowerCase(); const a = q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND domain = 'gas' AND asset_type <> 'vehicle_ac'", orgId).find((x) => String(parseJson(x, ['attrs']).attrs?.refrigerant || '').toLowerCase() === code); if (a) return a; }
+    if (/滅火器/.test(c)) return ext || sheetAsset[im.sheet];
+    return sheetAsset[im.sheet] || null;
+  };
   const images = workbookImages(buf);
   const imgBySheet = new Map();
   for (const im of images) {
     const fname = `${parsed.year - 1911}收集表_${im.sheet}_${im.caption ? im.caption.replace(/[\\/:*?"<>|]/g, '').slice(0, 60) : `圖${im.no}`}.${im.ext === 'jpeg' ? 'jpg' : im.ext}`;
     try {
-      const r = await storeEvidence(ctx, { orgId, filename: fname, data: im.data, confidentiality: 'internal', kind: `收集表附圖（${im.sheet}）`, note: im.caption || `${ev.filename} › ${im.sheet} 第 ${im.no} 張圖（${colL(im.col)}${im.row}）`, assetId: sheetAsset[im.sheet]?.id });
+      const r = await storeEvidence(ctx, { orgId, filename: fname, data: im.data, confidentiality: 'internal', kind: `收集表附圖（${im.sheet}）`, note: im.caption || `${ev.filename} › ${im.sheet} 第 ${im.no} 張圖（${colL(im.col)}${im.row}）`, assetId: assetFor(im)?.id });
+      // 同一張圖先前已存過（例：冷媒頁與銘牌頁重複放）：掛到圖說指定的標的
+      const want = assetFor(im)?.id;
+      if (r.duplicate && want) { const cur = q.get('SELECT asset_id, note FROM evidence_files WHERE id = ?', r.id); if (cur.asset_id !== want) update('evidence_files', r.id, { asset_id: want, note: cur.note || im.caption || null }); }
       if (!imgBySheet.has(im.sheet)) imgBySheet.set(im.sheet, []);
       if (!imgBySheet.get(im.sheet).includes(r.id)) imgBySheet.get(im.sheet).push(r.id);
     } catch { /* 單張圖存不進去（型態不支援）不影響其他 */ }
@@ -356,17 +369,35 @@ export function listCollectWorkbooks(ctx, { orgId }) {
   return q.all('SELECT id, filename, note, size, uploaded_at FROM evidence_files WHERE org_id = ? AND kind = ? ORDER BY uploaded_at DESC', orgId, WORKBOOK_KIND);
 }
 // 院方把一份收集表拆成 A、B 檔上傳：合成一份頁籤清單（依檔名排；同名頁籤留最新上傳那份），給左欄導覽用
+// 拆檔清單：依檔名排；同檔名重新上傳過的只留最新那份
+function workbookParts(ctx, orgId) {
+  const latest = new Map();
+  for (const f of listCollectWorkbooks(ctx, { orgId })) if (!latest.has(f.filename)) latest.set(f.filename, f);
+  return [...latest.values()].sort((a, b) => a.filename.localeCompare(b.filename));
+}
+// 匯出合併成一本：每個拆檔各自填好系統值，再把後面檔案的頁籤接到第一份後面（同名頁籤留前面那份）
+export async function exportCollectWorkbookMerged(ctx, { orgId, year }) {
+  const files = workbookParts(ctx, orgId);
+  if (!files.length) throw notFound('活動數據收集表範本');
+  let out = null; let filled = 0; let name = '';
+  for (const f of files) {
+    const r = await exportCollectWorkbook(ctx, { orgId, year, evidenceId: f.id });
+    filled += r.filled || 0;
+    if (!out) { out = r.buffer; name = f.filename.replace(/\.xlsx$/i, '').replace(/[_-]?[A-Z]$/, ''); } else out = mergeWorkbooks(out, r.buffer);
+  }
+  return { buffer: out, filename: `${name}_系統匯出_${new Date().toISOString().slice(0, 10)}.xlsx`, filled };
+}
 export async function collectSheets(ctx, { orgId }) {
-  const files = listCollectWorkbooks(ctx, { orgId }).sort((a, b) => a.filename.localeCompare(b.filename));
+  const files = workbookParts(ctx, orgId);
   const { evidenceSheets } = await import('./evidence.js');
   const byName = new Map();
   for (const f of files) {
     const { sheets } = await evidenceSheets(ctx, f.id, { audited: false });
     for (const sh of sheets) {
       const prev = byName.get(sh.name);
-      if (!prev || f.uploaded_at > prev.uploaded_at) byName.set(sh.name, { name: sh.name, evidenceId: f.id, filename: f.filename, uploaded_at: f.uploaded_at, images: sh.images.length, order: prev ? prev.order : byName.size });
+      if (!byName.has(sh.name)) byName.set(sh.name, { name: sh.name, evidenceId: f.id, filename: f.filename, images: sh.images.length });
     }
   }
-  return [...byName.values()].sort((a, b) => a.order - b.order).map(({ order, uploaded_at, ...r }) => r);
+  return [...byName.values()];
 }
 void insert; void newId; void tx;

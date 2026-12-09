@@ -241,8 +241,8 @@ route('POST', '/api/v1/collect-workbooks', '上傳活動數據收集表並匯入
   return { evidenceId: ev.id, ...(await CW.importCollectWorkbook(ctx, { orgId: fields.orgId, evidenceId: ev.id })) };
 }, { multipart: true });
 route('POST', '/api/v1/collect-workbooks/:id/import', '重新匯入已上傳的收集表', (ctx, { params, body }) => CW.importCollectWorkbook(ctx, { orgId: body.orgId, evidenceId: params.id }));
-route('GET', '/api/v1/exports/collect-workbook', '活動數據收集表 Excel（以院方原檔為範本，所有頁籤保留，資料格換成系統值）：orgId、evidenceId', async (ctx, { query, res }) => {
-  const { buffer, filename } = await CW.exportCollectWorkbook(ctx, { orgId: query.orgId, evidenceId: query.evidenceId, year: query.year });
+route('GET', '/api/v1/exports/collect-workbook', '活動數據收集表 Excel（以院方原檔為範本，所有頁籤保留，資料格換成系統值；不給 evidenceId 時 A、B 拆檔合成一本）：orgId、evidenceId', async (ctx, { query, res }) => {
+  const { buffer, filename } = query.evidenceId ? await CW.exportCollectWorkbook(ctx, { orgId: query.orgId, evidenceId: query.evidenceId, year: query.year }) : await CW.exportCollectWorkbookMerged(ctx, { orgId: query.orgId, year: query.year });
   res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buffer.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'private, no-store' });
   res.end(buffer); return RAW;
 });

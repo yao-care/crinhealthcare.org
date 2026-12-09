@@ -227,14 +227,13 @@ async function workbooks() {
   // A、B 等拆檔視為同一份收集表：頁籤合併，列在左邊導覽列「活動數據收集表」底下
   const sheets = rows.length ? await get('collect-workbooks/sheets', { orgId }) : [];
   return page('活動數據收集表', { intro: '院方彙整的 Excel（拆成多個檔也合成一份），各頁籤列在左邊導覽列，點了看內容與附圖。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）；匯出時以原檔為範本，資料格換成系統裡的最新值。' },
-    card(`頁籤（${sheets.length}）`, sheets.length ? h('ol', { class: 'pf-xl-index' }, sheets.map((sh, i) => h('li', link(`#/workbooks/${i + 1}`, sh.name), sh.images ? h('span', { class: 'muted pf-small' }, ` 附圖 ${sh.images} 張`) : null)))
+    card(`頁籤（${sheets.length}）`, rows.length && (can('export.download') || can('view.internal')) ? h('div', { class: 'pf-bar' }, btn('📥 匯出 Excel（合併成一本）', () => download('exports/collect-workbook', { orgId }), 'primary')) : null, sheets.length ? h('ol', { class: 'pf-xl-index' }, sheets.map((sh, i) => h('li', link(`#/workbooks/${i + 1}`, sh.name), sh.images ? h('span', { class: 'muted pf-small' }, ` 附圖 ${sh.images} 張`) : null)))
       : h('p', { class: 'muted' }, '還沒有上傳收集表')),
-    card('匯出與原始檔', table([
+    card('原始檔', table([
       { label: '檔案', render: (e) => evidenceLink(e) },
       { label: '大小', render: (e) => `${(e.size / 1048576).toFixed(1)} MB` },
       { label: '上傳', render: (e) => fmtDate(e.uploaded_at) },
       { label: '', render: (e) => h('div', { class: 'pf-actions' },
-        can('export.download') || can('view.internal') ? btn('📥 匯出 Excel', () => download('exports/collect-workbook', { orgId, evidenceId: e.id })) : null,
         can('obs.write') ? action('重新匯入', async () => { const r = await post(`collect-workbooks/${e.id}/import`, { orgId }); wbLast = { org: orgId, name: e.filename, r }; toast('已重新匯入'); window.dispatchEvent(new Event('pf:workbooks-changed')); render(); }) : null) }],
       rows.slice().sort((x, y) => x.filename.localeCompare(y.filename)), { empty: '還沒有上傳收集表' })),
     can('obs.write') ? card('上傳並匯入', h('div', { class: 'pf-bar' }, fileIn, action('上傳並匯入', async () => {

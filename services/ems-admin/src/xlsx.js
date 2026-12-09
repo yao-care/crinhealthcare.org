@@ -397,3 +397,130 @@ export function buildWorkbook(sheets) {
   const ordered = new Map([['[Content_Types].xml', files.get('[Content_Types].xml')], ...[...files].filter(([k]) => k !== '[Content_Types].xml')]);
   return { buffer: zip(ordered), names };
 }
+
+// ── 合併兩本活頁簿：把 b 裡 a 沒有的工作表（連同格式、共用字串、圖片、列印範圍）接到 a 後面 ──
+// 院方把一份收集表拆成 A、B 檔（檔案太大），匯出時要合回一本。
+export function mergeWorkbooks(aBuf, bBuf) {
+  const A = unzip(aBuf); const B = unzip(bBuf);
+  const txt = (F, p) => F.get(p)?.toString('utf8') ?? '';
+  const attr = (s, n) => new RegExp(`\\b${n}="([^"]*)"`).exec(s)?.[1];
+  const relsOf = (xml) => [...xml.matchAll(/<Relationship\b[^>]*\/>/g)].map((m) => ({ raw: m[0], id: attr(m[0], 'Id'), type: attr(m[0], 'Type'), target: attr(m[0], 'Target') }));
+  const resolve = (base, t) => { if (t.startsWith('/')) return t.slice(1); const parts = base.split('/').slice(0, -1); for (const seg of t.split('/')) { if (seg === '..') parts.pop(); else if (seg !== '.') parts.push(seg); } return parts.join('/'); };
+  const relsPath = (p) => { const i = p.lastIndexOf('/'); return `${p.slice(0, i)}/_rels/${p.slice(i + 1)}.rels`; };
+  const renamed = (p) => { const i = p.lastIndexOf('/'); return `${p.slice(0, i)}/b_${p.slice(i + 1)}`; };
+
+  // 1. 樣式：字型／填滿／框線整批接在後面，數字格式重編 id，cellXfs 改寫參照後接上
+  let aSt = txt(A, 'xl/styles.xml'); const bSt = txt(B, 'xl/styles.xml');
+  const section = (xml, tag) => new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`).exec(xml);
+  const items = (inner, tag) => (inner ? [...inner.matchAll(new RegExp(`<${tag}\\b[^>]*/>|<${tag}\\b[^>]*>[\\s\\S]*?</${tag}>`, 'g'))].map((m) => m[0]) : []);
+  const appendTo = (xml, tag, child, add) => {
+    const sec = section(xml, tag);
+    if (!sec) return xml;
+    const n = items(sec[1], child).length + add.length;
+    return xml.replace(sec[0], sec[0].replace(new RegExp(`</${tag}>$`), `${add.join('')}</${tag}>`).replace(/\bcount="\d+"/, `count="${n}"`));
+  };
+  const off = {};
+  for (const [tag, child] of [['fonts', 'font'], ['fills', 'fill'], ['borders', 'border']]) {
+    off[child] = items(section(aSt, tag)?.[1], child).length;
+    aSt = appendTo(aSt, tag, child, items(section(bSt, tag)?.[1], child));
+  }
+  const aFmts = items(section(aSt, 'numFmts')?.[1], 'numFmt').map((x) => ({ id: Number(attr(x, 'numFmtId')), code: attr(x, 'formatCode') }));
+  let nextFmt = Math.max(163, ...aFmts.map((f) => f.id)) + 1;
+  const fmtMap = new Map(); const newFmts = [];
+  for (const x of items(section(bSt, 'numFmts')?.[1], 'numFmt')) {
+    const id = Number(attr(x, 'numFmtId')); const code = attr(x, 'formatCode');
+    const same = aFmts.find((f) => f.code === code);
+    if (same) fmtMap.set(id, same.id);
+    else { fmtMap.set(id, nextFmt); newFmts.push(x.replace(/numFmtId="\d+"/, `numFmtId="${nextFmt}"`)); aFmts.push({ id: nextFmt, code }); nextFmt++; }
+  }
+  if (newFmts.length) aSt = section(aSt, 'numFmts') ? appendTo(aSt, 'numFmts', 'numFmt', newFmts) : aSt.replace(/(<styleSheet\b[^>]*>)/, `$1<numFmts count="${newFmts.length}">${newFmts.join('')}</numFmts>`);
+  const xfOff = items(section(aSt, 'cellXfs')?.[1], 'xf').length;
+  const bXfs = items(section(bSt, 'cellXfs')?.[1], 'xf').map((x) => x.replace(/^<xf\b[^>]*>|^<xf\b[^>]*\/>/, (head) => head
+    .replace(/\bnumFmtId="(\d+)"/, (_, n) => `numFmtId="${fmtMap.get(Number(n)) ?? n}"`)
+    .replace(/\bfontId="(\d+)"/, (_, n) => `fontId="${Number(n) + off.font}"`)
+    .replace(/\bfillId="(\d+)"/, (_, n) => `fillId="${Number(n) + off.fill}"`)
+    .replace(/\bborderId="(\d+)"/, (_, n) => `borderId="${Number(n) + off.border}"`)
+    .replace(/\bxfId="\d+"/, 'xfId="0"')));
+  aSt = appendTo(aSt, 'cellXfs', 'xf', bXfs);
+  A.set('xl/styles.xml', Buffer.from(aSt, 'utf8'));
+
+  // 2. 共用字串：b 的字串接在 a 後面，b 工作表裡的索引加位移
+  let aSs = txt(A, 'xl/sharedStrings.xml'); const bSi = [...txt(B, 'xl/sharedStrings.xml').matchAll(/<si\b[^>]*>[\s\S]*?<\/si>|<si\/>/g)].map((m) => m[0]);
+  const ssOff = [...aSs.matchAll(/<si\b[^>]*>[\s\S]*?<\/si>|<si\/>/g)].length;
+  if (bSi.length) {
+    aSs = aSs.replace('</sst>', `${bSi.join('')}</sst>`).replace(/\buniqueCount="\d+"/, `uniqueCount="${ssOff + bSi.length}"`);
+    A.set('xl/sharedStrings.xml', Buffer.from(aSs, 'utf8'));
+  }
+
+  // 3. 工作表與其附屬檔（繪圖、圖片）搬過來，檔名前加 b_ 免得撞名
+  let aWb = txt(A, 'xl/workbook.xml'); let aRels = txt(A, 'xl/_rels/workbook.xml.rels'); let aCt = txt(A, '[Content_Types].xml');
+  const bWb = txt(B, 'xl/workbook.xml'); const bCt = txt(B, '[Content_Types].xml');
+  const bWbRels = relsOf(txt(B, 'xl/_rels/workbook.xml.rels'));
+  const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const aNames = new Set([...aWb.matchAll(/<sheet\b[^>]*\/>/g)].map((m) => unesc(attr(m[0], 'name'))));
+  let aCount = aNames.size;
+  let sheetId = Math.max(0, ...[...aWb.matchAll(/<sheet\b[^>]*\/>/g)].map((m) => Number(attr(m[0], 'sheetId')))) + 1;
+  const ctOf = (path) => new RegExp(`<Override\\b[^>]*PartName="/${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`).exec(bCt)?.[0];
+  const copied = new Set();
+  const copyPart = (path) => {
+    const to = renamed(path);
+    if (copied.has(path)) return to;
+    copied.add(path);
+    let data = B.get(path); if (!data) return to;
+    const ov = ctOf(path);
+    if (ov) aCt = aCt.replace('</Types>', `${ov.replace(/PartName="[^"]*"/, `PartName="/${to}"`)}</Types>`);
+    const rp = relsPath(path);
+    if (B.has(rp)) {
+      let rx = txt(B, rp);
+      for (const r of relsOf(rx)) {
+        if (/TargetMode="External"/.test(r.raw) || !r.target) continue;
+        const dep = resolve(path, r.target);
+        const depTo = copyPart(dep);
+        const rel = r.target.startsWith('/') ? `/${depTo}` : r.target.replace(/[^/]+$/, depTo.split('/').pop());
+        rx = rx.replace(r.raw, r.raw.replace(/Target="[^"]*"/, `Target="${rel}"`));
+      }
+      A.set(relsPath(to), Buffer.from(rx, 'utf8'));
+    }
+    if (/^xl\/worksheets\/[^/]+\.xml$/.test(path)) {
+      let x = data.toString('utf8');
+      x = x.replace(/(<c\b[^>]*?\bs=")(\d+)"/g, (_, h, n) => `${h}${Number(n) + xfOff}"`)
+        .replace(/(<row\b[^>]*?\bs=")(\d+)"/g, (_, h, n) => `${h}${Number(n) + xfOff}"`)
+        .replace(/(<col\b[^>]*?\bstyle=")(\d+)"/g, (_, h, n) => `${h}${Number(n) + xfOff}"`)
+        .replace(/(<c\b[^>]*\bt="s"[^>]*>)<v>(\d+)<\/v>/g, (_, h, n) => `${h}<v>${Number(n) + ssOff}</v>`)
+        .replace(/\btabSelected="1"/g, 'tabSelected="0"');
+      data = Buffer.from(x, 'utf8');
+    }
+    A.set(to, data);
+    return to;
+  };
+  const bSheets = [...bWb.matchAll(/<sheet\b[^>]*\/>/g)].map((m) => m[0]);
+  const idxMap = new Map(); let ridN = 1;
+  bSheets.forEach((s, i) => {
+    const name = unesc(attr(s, 'name'));
+    if (aNames.has(name)) return;
+    const rel = bWbRels.find((r) => r.id === attr(s, 'r:id')); if (!rel) return;
+    const to = copyPart(resolve('xl/workbook.xml', rel.target));
+    while (aRels.includes(`Id="rIdB${ridN}"`)) ridN++;
+    const rid = `rIdB${ridN++}`;
+    aRels = aRels.replace('</Relationships>', `<Relationship Id="${rid}" Type="${rel.type}" Target="${to.replace(/^xl\//, '')}"/></Relationships>`);
+    aWb = aWb.replace('</sheets>', `<sheet name="${attr(s, 'name')}" sheetId="${sheetId++}" r:id="${rid}"/></sheets>`);
+    idxMap.set(i, aCount++); aNames.add(name);
+  });
+  // 副檔名預設型態（jpeg、png…）
+  for (const m of bCt.matchAll(/<Default\b[^>]*\/>/g)) { const ext = attr(m[0], 'Extension'); if (ext && !new RegExp(`Extension="${ext}"`, 'i').test(aCt)) aCt = aCt.replace(/(<Types\b[^>]*>)/, `$1${m[0]}`); }
+  // 列印範圍等有 localSheetId 的名稱跟著搬
+  const names = [...bWb.matchAll(/<definedName\b[^>]*localSheetId="(\d+)"[^>]*>[\s\S]*?<\/definedName>/g)].filter((m) => idxMap.has(Number(m[1])))
+    .map((m) => m[0].replace(/localSheetId="\d+"/, `localSheetId="${idxMap.get(Number(m[1]))}"`));
+  if (names.length) aWb = /<definedNames>/.test(aWb) ? aWb.replace('</definedNames>', `${names.join('')}</definedNames>`) : aWb.replace('</sheets>', `</sheets><definedNames>${names.join('')}</definedNames>`);
+  // 計算鏈拿掉，開檔整本重算
+  if (A.has('xl/calcChain.xml')) {
+    A.delete('xl/calcChain.xml');
+    aRels = aRels.replace(/<Relationship\b[^>]*calcChain[^>]*\/>/, '');
+    aCt = aCt.replace(/<Override\b[^>]*calcChain[^>]*\/>/, '');
+  }
+  aWb = /<calcPr\b/.test(aWb) ? aWb.replace(/<calcPr\b(?![^>]*fullCalcOnLoad)/, '<calcPr fullCalcOnLoad="1"') : aWb.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
+  A.set('xl/workbook.xml', Buffer.from(aWb, 'utf8'));
+  A.set('xl/_rels/workbook.xml.rels', Buffer.from(aRels, 'utf8'));
+  A.set('[Content_Types].xml', Buffer.from(aCt, 'utf8'));
+  return zip(A);
+}

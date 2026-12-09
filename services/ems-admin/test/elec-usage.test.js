@@ -131,3 +131,16 @@ test('活動數據收集表：多頁籤匯入逐月數值與內嵌圖片，重�
   assert.match(unzip(out.buffer).get('xl/workbook.xml').toString(), /fullCalcOnLoad="1"/);
   await assert.rejects(() => CW.importCollectWorkbook(outsider, { orgId: org, evidenceId: ev.id }));
 });
+
+test('收集表拆成 A、B 檔：合併成一本，頁籤、字串、樣式不錯位', async () => {
+  const { buildWorkbook, mergeWorkbooks, readWorkbook } = await import('../src/xlsx.js');
+  const a = buildWorkbook([{ name: '填表說明', rows: [['說明A']] }, { name: '用電量', rows: [['月份', '度數'], ['114年1月', 100]] }]).buffer;
+  const b = buildWorkbook([{ name: '填表說明', rows: [['說明B']] }, { name: '冷媒', rows: [['冷媒', '量'], ['R-32', 1.25]] }, { name: '滅火器', rows: [['CO₂', 30]] }]).buffer;
+  const { sheets } = readWorkbook(mergeWorkbooks(a, b));
+  assert.deepEqual([...sheets.keys()], ['填表說明', '用電量', '冷媒', '滅火器']);
+  assert.equal(sheets.get('填表說明').cells.get('A1'), '說明A');
+  assert.equal(sheets.get('用電量').cells.get('A2'), '114年1月');
+  assert.equal(sheets.get('冷媒').cells.get('A2'), 'R-32');
+  assert.equal(Number(sheets.get('冷媒').cells.get('B2')), 1.25);
+  assert.equal(sheets.get('滅火器').cells.get('A1'), 'CO₂');
+});
