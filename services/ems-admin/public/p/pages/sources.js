@@ -1,6 +1,6 @@
 // 資料來源探索與知識庫（PRD §6.2、§11）＋佐證文件庫（M05）
 import { state, get, post, patch, upload, h, route, page, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
-  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink, download, showEvidence, sheetBody } from '../core.js';
+  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink, download, showEvidence } from '../core.js';
 
 export function register() {
   route('/sources', sources, { title: '資料來源與追查' });
@@ -243,14 +243,94 @@ async function workbooks() {
     }, 'primary')), wbLast ? h('div', h('p', h('b', wbLast.name)), summary(wbLast.r)) : null) : null);
 }
 
-// 收集表單一頁籤（左邊導覽列「活動數據收集表」底下的子項目）
+// 收集表單一頁籤（左邊導覽列「活動數據收集表」底下的子項目）：用系統的表格呈現系統裡的資料，不是照搬 Excel 格子
+const QS = { pending_validation: ['待檢核', 'todo'], valid: ['通過', 'ok'], warning: ['有警示', 'warn'], invalid: ['未通過', 'alert'] };
+const numTxt = (v) => (v == null ? '' : Number(v).toLocaleString('zh-TW', { maximumFractionDigits: 3 }));
+const ownerTxt = (a) => (a?.owner ? `保管者：${a.owner.display_name}${a.owner.unit ? `（${a.owner.unit}）` : ''}` : '尚未指派保管者');
+const assetHead = (a, label, owner = true) => h('div', { class: 'pf-wb-head' }, h('b', label), a ? h('div', { class: 'pf-small muted' }, link(`#/assets/${a.id}`, a.name), owner ? [h('br'), ownerTxt(a)] : null) : h('div', { class: 'pf-small pf-err' }, '系統裡找不到對應標的'));
+async function openObs(c, label, ym) {
+  const d = await get(`observations/${c.obsId}`);
+  const evs = (d.evidence || []).filter((e) => !/\.xlsx$/i.test(e.filename));
+  if (!evs.length) { toast('這筆沒有附圖佐證', 'warn'); return; }
+  const hit = evs.find((e) => (e.filename || '').includes(ym)) || evs[0];
+  showEvidence(evs.map((e) => ({ ...e, note: e.filename })), hit.id);
+  void label;
+}
+function valueCell(c, label, ym) {
+  if (!c) return h('span', { class: 'muted' }, '—');
+  return btn(numTxt(c.value), () => openObs(c, label, ym), `pf-linkbtn${c.status === 'invalid' ? ' bad' : ''}`, { title: `${label}｜${c.period[0]}～${c.period[1]}${c.note ? `\n${c.note}` : ''}\n點開看佐證` });
+}
+// 檢核狀態、推估、保管者：整張表一起講，不每格都掛標籤
+function statusLine(d) {
+  const cells = d.rows.flatMap((r) => Object.values(r.cells).filter(Boolean));
+  const by = {}; for (const c of cells) by[c.status] = (by[c.status] || 0) + 1;
+  const est = cells.filter((c) => c.state === 'estimated').length;
+  const owners = [...new Set(d.columns.map((c) => ownerTxt(c.asset)))];
+  return h('div', { class: 'pf-bar pf-small' }, `共 ${cells.length} 筆：`, Object.entries(by).map(([k, n]) => chip(`${(QS[k] || [k])[0]} ${n}`, (QS[k] || [])[1] || '')),
+    est ? chip(`推估值 ${est}`, 'info') : null, owners.length === 1 ? h('span', { class: 'muted' }, owners[0]) : null);
+}
+const sameOwner = (d) => new Set(d.columns.map((c) => c.asset?.owner?.display_name || '')).size === 1;
+function sheetMonthly(d) {
+  const roc = d.year - 1911;
+  const sum = (k) => d.rows.reduce((n, r) => n + (r.cells[k]?.value || 0), 0);
+  const unit = d.columns[0]?.unit === 'kWh' ? '度' : d.columns[0]?.unit === 'm3' ? '度（m³）' : d.columns[0]?.unit === 'L' ? '公升' : d.columns[0]?.unit;
+  const one = sameOwner(d);
+  const cols = [{ label: '月份', render: (r) => h('span', { class: 'pf-nowrap' }, r.label) }, ...d.columns.map((c) => ({ label: assetHead(c.asset, c.label, !one), num: true, render: (r) => (r.total ? h('b', numTxt(sum(c.key))) : valueCell(r.cells[c.key], c.label, `${roc}年${r.month}月`)) }))];
+  if (d.columns.length > 1) cols.push({ label: '當月合計', num: true, render: (r) => h('b', numTxt(r.total ? d.columns.reduce((n, c) => n + sum(c.key), 0) : d.columns.reduce((n, c) => n + (r.cells[c.key]?.value || 0), 0)) || '—') });
+  return card(`${d.year - 1911} 年逐月數值（單位：${unit}）`, statusLine(d), h('p', { class: 'pf-small muted' }, '數值來自系統的觀測值（院方匯入後的最新版本），點數字開右側佐證。'),
+    table(cols, [...d.rows, { label: '全年合計', total: true, cells: {} }]),
+    d.columns.some((c) => c.note || c.location) ? h('ul', { class: 'pf-small muted' }, d.columns.filter((c) => c.note || c.location).map((c) => h('li', `${c.label}：${[c.location, c.note].filter(Boolean).join('；')}`))) : null);
+}
+function sheetByRow(d) {
+  const roc = d.year - 1911;
+  const cols = [{ label: '車號', render: (c) => h('div', { class: 'pf-wb-head' }, h('b', { class: 'pf-nowrap' }, c.label), c.note ? h('div', { class: 'pf-small muted' }, c.note) : null) }, { label: '油品', render: (c) => chip(c.fuel === 'diesel' ? '柴油' : '汽油', c.fuel === 'diesel' ? 'warn' : 'info') },
+    ...d.rows.map((r) => ({ label: `${r.month}月`, num: true, render: (c) => (r.cells[c.key] ? valueCell(r.cells[c.key], c.label, `${roc}年${r.month}月`) : '') })),
+    { label: '全年', num: true, render: (c) => h('b', numTxt(d.rows.reduce((n, r) => n + (r.cells[c.key]?.value || 0), 0))) }];
+  const tot = (f) => d.columns.filter((c) => c.fuel === f).reduce((n, c) => n + d.rows.reduce((m, r) => m + (r.cells[c.key]?.value || 0), 0), 0);
+  const groups = [...new Map(d.columns.filter((c) => c.asset).map((c) => [c.asset.id, c.asset])).values()];
+  return card(`${roc} 年每車每月加油量（公升）`, statusLine(d), h('p', { class: 'pf-small' }, `全年合計：汽油 ${numTxt(tot('gasoline'))} 公升、柴油 ${numTxt(tot('diesel'))} 公升。系統標的：`,
+    groups.map((a, i) => [i ? '、' : '', link(`#/assets/${a.id}`, a.name)])), h('p', { class: 'pf-small muted' }, '點數字開右側佐證。'), table(cols, d.columns));
+}
+function sheetDevices(d) {
+  return d.groups.map((g) => {
+    const keys = [...new Set(g.rows.flatMap((r) => Object.keys(r)))].filter((k) => g.rows.some((r) => r[k] !== '' && r[k] != null));
+    const n = g.rows.reduce((m, r) => m + (Number(r.數量) || 1), 0);
+    return card(null, h('div', { class: 'pf-bar' }, assetHead(g.asset, `${g.asset.name}（${g.rows.length} 筆、共 ${n} 台）`)),
+      h('div', { class: 'pf-wb-wide' }, table(keys.map((k) => ({ label: k, num: typeof g.rows.find((r) => r[k] != null && r[k] !== '')?.[k] === 'number', render: (r) => (typeof r[k] === 'number' ? numTxt(r[k]) : r[k] ?? '') })), g.rows)));
+  });
+}
+function sheetGallery(d) {
+  if (!d.evidence.length) return null;
+  const grid = () => h('div', { class: 'pf-wb-gallery' }, d.evidence.map((e) => h('figure', { class: 'pf-wb-fig' },
+    h('img', { src: `/api/v1/evidence/${e.id}/preview/1`, alt: e.note || e.filename, loading: 'lazy', onclick: () => showEvidence(d.evidence.map((x) => ({ ...x, filename: x.note || x.filename })), e.id) }),
+    h('figcaption', { class: 'pf-small' }, e.note || e.filename, e.assetName ? h('div', { class: 'muted' }, `→ ${e.assetName}`) : null))));
+  // 有數值表的頁籤：附圖收合（點數字就會開對應佐證）；純附圖頁直接展開
+  if (d.kind === 'gallery') return card(`附圖佐證（${d.evidence.length}）`, grid());
+  const det = h('details', { class: 'pf-fold' }, h('summary', h('b', `附圖佐證（${d.evidence.length} 張）`), h('span', { class: 'muted pf-small' }, ' 院方附在這一頁的圖片，已存成系統佐證')));
+  det.addEventListener('toggle', () => { if (det.open && det.children.length === 1) det.append(grid()); }, { once: false });
+  return card(null, det);
+}
 async function workbookSheet({ n }) {
   const orgId = needOrg();
   const sheets = await get('collect-workbooks/sheets', { orgId });
   const sh = sheets[Number(n) - 1];
   if (!sh) return page('活動數據收集表', { crumbs: [['#/workbooks', '活動數據收集表']] }, card('', h('p', { class: 'muted' }, '找不到這個頁籤，可能已重新上傳收集表')));
-  const wb = await get(`evidence/${sh.evidenceId}/sheets`);
-  const data = wb.sheets.find((s) => s.name === sh.name);
-  return page(sh.name, { crumbs: [['#/workbooks', '活動數據收集表']], intro: `來源：${sh.filename}`,
-    actions: can('export.download') || can('view.internal') ? [btn('📥 下載這個頁籤 xlsx', () => download('exports/collect-workbook', { orgId, sheets: sh.name }))] : [] }, sheetBody(data, sh.evidenceId));
+  const d = await get('collect-workbooks/sheet', { orgId, name: sh.name });
+  const head = card(null, h('p', d.title), d.sourceLine ? h('p', { class: 'pf-small muted' }, d.sourceLine) : null,
+    h('p', { class: 'pf-small muted' }, '院方原檔：', evidenceLink({ id: d.file.id, filename: d.file.filename })));
+  const body = d.kind === 'monthly' ? [sheetMonthly(d), sheetGallery(d)]
+    : d.kind === 'monthly-by-row' ? [sheetByRow(d), sheetGallery(d)]
+    : d.kind === 'devices' ? [...sheetDevices(d), sheetGallery(d)]
+    : d.kind === 'gallery' ? [sheetGallery(d)]
+    : d.kind === 'text' ? [card('填表說明', h('ul', { class: 'pf-wb-text' }, d.lines.map((l) => h('li', l)))),
+        d.table?.rows.length ? card('各頁籤對應的排放源與提供單位', table(d.table.head.map((k) => ({ label: k, render: (r) => {
+          const i = sheets.findIndex((x) => x.name === String(r[k]).trim());
+          return k === '工作表' && i >= 0 ? link(`#/workbooks/${i + 1}`, r[k]) : String(r[k] ?? '');
+        } })), d.table.rows)) : null]
+    : [card('院方這一頁還沒有填資料', h('p', '原檔這一頁是空白的，系統裡也還沒有這類數值。這一頁要收的資料：'),
+        d.fields.length ? h('ul', d.fields.map((f) => h('li', f))) : null,
+        d.assets.length ? h('div', h('p', '系統裡對應的標的：'), h('ul', d.assets.map((a) => h('li', link(`#/assets/${a.id}`, a.name), ' ', h('span', { class: 'muted pf-small' }, ownerTxt(a))))))
+          : h('p', { class: 'muted pf-small' }, '系統裡還沒有對應的標的。'))];
+  return page(sh.name, { crumbs: [['#/workbooks', '活動數據收集表']], intro: d.intro || undefined,
+    actions: can('export.download') || can('view.internal') ? [btn('📥 下載這個頁籤 xlsx', () => download('exports/collect-workbook', { orgId, sheets: sh.name }))] : [] }, head, ...body);
 }

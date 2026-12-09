@@ -232,6 +232,7 @@ route('GET', '/api/v1/evidence/:id/sheet-image/:n', 'Excel 佐證內嵌圖片', 
 // ── 活動數據收集表（院方彙整 Excel，多頁籤）：上傳即匯入、以原檔為範本匯出 ──
 route('GET', '/api/v1/collect-workbooks', '已匯入的活動數據收集表（orgId）', (ctx, { query }) => CW.listCollectWorkbooks(ctx, { orgId: query.orgId }));
 route('GET', '/api/v1/collect-workbooks/sheets', '收集表合併後的頁籤清單（A、B 拆檔合成一份）：orgId', (ctx, { query }) => CW.collectSheets(ctx, { orgId: query.orgId }));
+route('GET', '/api/v1/collect-workbooks/sheet', '收集表單一頁籤在系統裡的資料（觀測值／設備清冊／佐證）：orgId、name', (ctx, { query }) => CW.collectSheetData(ctx, { orgId: query.orgId, name: query.name }));
 route('GET', '/api/v1/collect-workbooks/asset-sheets', '各標的對應的收集表頁籤：orgId、mine', (ctx, { query }) => CW.assetSheets(ctx, { orgId: query.orgId, mine: query.mine === '1' }));
 route('POST', '/api/v1/collect-workbooks', '上傳活動數據收集表並匯入（multipart：file、orgId）', async (ctx, { req }) => {
   const { fields, file } = await multipart(req);

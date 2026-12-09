@@ -13,6 +13,7 @@ import { linkEvidence } from './evidence.js';
 import { saveSource } from './sources.js';
 import { createAsset } from './assets.js';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 
 export const WORKBOOK_KIND = '活動數據收集表';
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -426,3 +427,106 @@ export async function collectSheets(ctx, { orgId }) {
   return [...byName.values()];
 }
 void insert; void newId; void tx;
+
+// ── 收集表頁籤在系統裡的呈現：數值讀系統觀測值（不是原檔格子），設備讀標的清冊，附圖讀佐證 ──
+const parsedCache = new Map(); // sha → { parsed, sheets }（同一份檔案切頁籤不必每次解析）
+async function parsedOf(ev) {
+  const hit = parsedCache.get(ev.sha256); if (hit) return hit;
+  const buf = await readFile(ev.storage_key);
+  const out = { parsed: parseCollectWorkbook(buf), sheets: readWorkbook(buf).sheets, images: workbookImages(buf) };
+  parsedCache.set(ev.sha256, out); if (parsedCache.size > 3) parsedCache.delete(parsedCache.keys().next().value);
+  return out;
+}
+const sha256hex = (b) => createHash('sha256').update(b).digest('hex');
+const ownerOf = (a) => (a?.owner_user_id ? q.get('SELECT display_name, unit FROM users WHERE id = ?', a.owner_user_id) : null);
+const assetBrief = (a) => (a ? { id: a.id, name: a.name, owner: ownerOf(a) } : null);
+
+export async function collectSheetData(ctx, { orgId, name }) {
+  assertCan(ctx, 'view.internal', orgId);
+  const list = await collectSheets(ctx, { orgId });
+  const meta = list.find((x) => x.name === name); if (!meta) throw notFound('收集表頁籤');
+  const ev = q.get('SELECT * FROM evidence_files WHERE id = ?', meta.evidenceId);
+  const { parsed, sheets, images } = await parsedOf(ev);
+  const sh = sheets.get(name);
+  const year = parsed.year; const roc = year - 1911;
+  const texts = sh ? [...sh.cells].filter(([, v]) => typeof v === 'string' && v.trim()) : [];
+  const title = sh?.cells.get('A1') || sh?.cells.get('B1') || name;
+  const intro = (texts.find(([, v]) => /^說明[:：]/.test(v) && v.length > 6) || [])[1] || null;
+  const sourceLine = (texts.find(([, v]) => /^資料來源[:：]/.test(v)) || texts.find(([, v]) => /資料來源[:：]|保存單位[:：]/.test(v) && v.length > 10) || [])[1] || null;
+  const out = { name, title, year, intro, sourceLine, file: { id: ev.id, filename: ev.filename } };
+
+  // 附圖 → 系統佐證（同一張圖存過就是那一筆）
+  const evs = images.filter((im) => im.sheet === name).map((im) => {
+    const e = q.get('SELECT e.id, e.filename, e.note, e.asset_id, a.name AS asset_name FROM evidence_files e LEFT JOIN assets a ON a.id = e.asset_id WHERE e.org_id = ? AND e.sha256 = ?', orgId, sha256hex(im.data));
+    return e ? { id: e.id, filename: e.filename, note: im.caption || e.note, assetId: e.asset_id, assetName: e.asset_name } : null;
+  }).filter(Boolean);
+  out.evidence = evs;
+
+  const series = parsed.series.filter((s) => s.sheet === name);
+  if (series.length) {
+    const elec = findAsset(orgId, "domain = 'electricity' AND asset_type = 'power_account'");
+    const water = findAsset(orgId, "domain = 'water' AND asset_type IN ('water_account','water_meter')");
+    const gens = q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND asset_type = 'generator'", orgId);
+    const veh = (fuel) => q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND asset_type = 'vehicle'", orgId).find((a) => parseJson(a, ['attrs']).attrs?.fuel === fuel);
+    const cols = new Map();
+    for (const s of series) {
+      if (cols.has(s.source)) continue;
+      const asset = s.kind === 'electricity' ? elec : s.kind === 'water' ? water : s.kind === 'generator' ? gens.find((g) => g.name.includes(s.source)) : veh(s.fuel);
+      cols.set(s.source, { key: s.source, label: s.source, kind: s.kind, fuel: s.fuel || null, note: s.meta?.note || null, location: s.meta?.location || null, asset: assetBrief(asset), unit: s.unit, metric: s.metric,
+        sourceName: s.kind === 'generator' ? '活動數據收集表（推估）' : s.source });
+    }
+    const cell = (c, m) => {
+      if (!c.asset) return null;
+      const key = `wb:${name}:${c.key}:${monthStart(year, m)}`;
+      const pick = 'o.id, o.value_std, o.std_unit, o.raw_value, o.raw_unit, o.quality_status, o.value_state, o.period_start, o.period_end, o.note';
+      const o = q.get(`SELECT ${pick} FROM observations o WHERE o.asset_id = ? AND o.source_record_key = ? AND o.quality_status <> 'superseded' ORDER BY o.version DESC LIMIT 1`, c.asset.id, key)
+        || q.get(`SELECT ${pick} FROM observations o JOIN data_sources s ON s.id = o.source_id WHERE o.asset_id = ? AND s.name = ? AND o.metric_code = ? AND o.period_start >= ? AND o.period_start < ? AND o.quality_status <> 'superseded' ORDER BY o.submitted_at DESC LIMIT 1`,
+          c.asset.id, c.sourceName, c.metric, monthStart(year, m), monthEnd(year, m));
+      return o ? { obsId: o.id, value: o.raw_value != null ? Number(o.raw_value) : o.value_std, unit: o.raw_unit || o.std_unit, status: o.quality_status, state: o.value_state, period: [o.period_start, o.period_end], note: o.note } : null;
+    };
+    const columns = [...cols.values()];
+    const months = Array.from({ length: 12 }, (_, i) => i + 1);
+    const rows = months.map((m) => ({ month: m, label: `${roc}年${m}月`, cells: Object.fromEntries(columns.map((c) => [c.key, cell(c, m)])) }));
+    // 公務車：每車一列、月份當欄（跟院方表一樣好對照）；其他：月份一列、來源當欄
+    out.kind = name === '公務車汽柴油' ? 'monthly-by-row' : 'monthly';
+    out.columns = columns.map(({ sourceName, metric, ...c }) => c);
+    out.rows = rows;
+    out.months = months.map((m) => `${m}月`);
+    return out;
+  }
+  const devAssets = name === '冷媒'
+    ? q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND domain = 'gas' AND asset_type <> 'fire_extinguisher'", orgId)
+    : name === '滅火器' ? q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND asset_type = 'fire_extinguisher'", orgId) : [];
+  const groups = devAssets.map((a) => ({ asset: assetBrief(a), devices: parseJson(a, ['attrs']).attrs?.devices })).filter((g) => g.devices?.rows?.length)
+    .map((g) => ({ asset: g.asset, year: g.devices.year, rows: g.devices.rows }));
+  if (groups.length) { out.kind = 'devices'; out.groups = groups; return out; }
+  if (name === '填表說明') {
+    // 說明頁中間的「項次／工作表／對應排放源／建議提供單位／需附佐證」整理成表格，其餘是條列說明
+    out.kind = 'text';
+    const hd = texts.find(([, v]) => v.trim() === '工作表');
+    const used = new Set(['A1']);
+    if (hd) {
+      const hRow = parseRef(hd[0]).row;
+      const cols = []; for (let c = 1; c <= 12; c++) { const v = sh.cells.get(`${colL(c)}${hRow}`); if (v) cols.push({ c, label: String(v).trim() }); }
+      const rows = [];
+      for (let r = hRow + 1; r < hRow + 40; r++) {
+        const vals = cols.map(({ c }) => sh.cells.get(`${colL(c)}${r}`) ?? '');
+        if (!vals.some((v) => String(v).trim())) break;
+        if (!/^\d+$/.test(String(vals[0]).trim())) break;
+        rows.push(Object.fromEntries(cols.map((x, i) => [x.label, vals[i]])));
+        for (const { c } of cols) used.add(`${colL(c)}${r}`);
+      }
+      for (const { c } of cols) used.add(`${colL(c)}${hRow}`);
+      out.table = { head: cols.map((x) => x.label), rows };
+    }
+    out.lines = texts.filter(([ref]) => !used.has(ref)).map(([, v]) => v).filter((v) => v.trim() !== '—');
+    return out;
+  }
+  if (evs.length) { out.kind = 'gallery'; return out; }
+  // 院方沒填：列出這頁要的資料與保存單位，對應標的有保管者就帶出來
+  const codes = Object.entries(SHEET_OF_ITEM).filter(([, v]) => v.includes(name)).map(([k]) => k);
+  const related = codes.length ? q.all(`SELECT a.* FROM assets a JOIN inventory_items i ON i.id = a.item_id WHERE a.org_id = ? AND a.status = 'active' AND i.code IN (${codes.map(() => '?').join(',')})`, orgId, ...codes) : [];
+  const heads = sh ? [...sh.cells].filter(([ref, v]) => typeof v === 'string' && v.trim() && parseRef(ref).row > 2 && parseRef(ref).row < 12 && v.length < 30 && !/^\d{1,2}月$|^月份$|^合計$|^換算$/.test(v.trim())).map(([, v]) => v) : [];
+  out.kind = 'empty'; out.fields = [...new Set(heads)].slice(0, 30); out.assets = related.map(assetBrief);
+  return out;
+}
