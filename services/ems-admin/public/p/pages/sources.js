@@ -299,16 +299,17 @@ function sheetDevices(d) {
       h('div', { class: 'pf-wb-wide' }, table(keys.map((k) => ({ label: k, num: typeof g.rows.find((r) => r[k] != null && r[k] !== '')?.[k] === 'number', render: (r) => (typeof r[k] === 'number' ? numTxt(r[k]) : r[k] ?? '') })), g.rows)));
   });
 }
+// 附圖：用平台既有的右側抽屜看（點了右邊直接開），不在頁面上鋪縮圖
 function sheetGallery(d) {
   if (!d.evidence.length) return null;
-  const grid = () => h('div', { class: 'pf-wb-gallery' }, d.evidence.map((e) => h('figure', { class: 'pf-wb-fig' },
-    h('img', { src: `/api/v1/evidence/${e.id}/preview/1`, alt: e.note || e.filename, loading: 'lazy', onclick: () => showEvidence(d.evidence.map((x) => ({ ...x, filename: x.note || x.filename })), e.id) }),
-    h('figcaption', { class: 'pf-small' }, e.note || e.filename, e.assetName ? h('div', { class: 'muted' }, `→ ${e.assetName}`) : null))));
-  // 有數值表的頁籤：附圖收合（點數字就會開對應佐證）；純附圖頁直接展開
-  if (d.kind === 'gallery') return card(`附圖佐證（${d.evidence.length}）`, grid());
-  const det = h('details', { class: 'pf-fold' }, h('summary', h('b', `附圖佐證（${d.evidence.length} 張）`), h('span', { class: 'muted pf-small' }, ' 院方附在這一頁的圖片，已存成系統佐證')));
-  det.addEventListener('toggle', () => { if (det.open && det.children.length === 1) det.append(grid()); }, { once: false });
-  return card(null, det);
+  const list = d.evidence.map((x) => ({ ...x, filename: x.note || x.filename }));
+  const open = (id) => showEvidence(list, id);
+  const bar = h('div', { class: 'pf-bar' }, btn(`📎 看附圖佐證（${list.length} 張）`, () => open(list[0].id), d.kind === 'gallery' ? 'primary' : ''),
+    h('span', { class: 'muted pf-small' }, '院方附在這一頁的圖片，已存成系統佐證；點了在右邊開啟'));
+  if (d.kind !== 'gallery') return card(null, bar);
+  return card(`附圖佐證（${list.length}）`, bar, table([
+    { label: '附圖', render: (e) => h('a', { href: `/api/v1/evidence/${e.id}/file`, onclick: (ev) => { ev.preventDefault(); open(e.id); } }, e.filename) },
+    { label: '系統標的', render: (e) => (e.assetId ? link(`#/assets/${e.assetId}`, e.assetName) : '—') }], list));
 }
 async function workbookSheet({ n }) {
   const orgId = needOrg();
