@@ -326,7 +326,7 @@ export const needOrg = () => { if (!state.orgId) throw Object.assign(new Error('
 
 // ── 佐證右側抽屜：點佐證就在畫面右邊看檔案內容（PDF 逐頁轉圖、照片原圖），不用下載 ──
 // list：[{ id, filename }]，可多份；startId 指定先開哪一份。Esc 或點背景關閉。
-// Excel 佐證：表格在上、頁籤在下（跟 Excel 一樣），該頁籤的內嵌圖片接在表格下方
+// Excel 佐證：工作表頁籤直排在左邊，右邊是該頁籤的表格，內嵌圖片接在表格下方（窄螢幕頁籤改橫排在上）
 async function workbookView(id) {
   const wb = await get(`evidence/${id}/sheets`);
   const wrap = h('div', { class: 'pf-xl' });
@@ -346,9 +346,11 @@ async function workbookView(id) {
       ...sh.images.map((im) => h('figure', { class: 'pf-drawer-page' }, h('img', { src: `/api/v1/evidence/${id}/sheet-image/${im.n}`, alt: im.caption || `${sh.name} 第 ${im.no} 張圖`, loading: 'lazy',
         onclick: (e) => e.currentTarget.parentElement.classList.toggle('zoom') }), h('figcaption', { class: 'pf-small muted' }, `${im.no}. ${im.caption || ''}`)))] : []));
     grid.scrollTo?.(0, 0);
+    wrap.closest('.pf-drawer-body')?.scrollTo?.(0, 0);
   }
   wb.sheets.forEach((sh, i) => bar.append(h('button', { type: 'button', role: 'tab', class: 'pf-xl-tab', onclick: () => show(i) }, sh.name + (sh.images.length ? ` 📎${sh.images.length}` : ''))));
-  wrap.append(grid, bar, pics);
+  bar.setAttribute('aria-orientation', 'vertical');
+  wrap.append(bar, h('div', { class: 'pf-xl-main' }, grid, pics));
   const first = wb.sheets.findIndex((s) => s.name !== '填表說明');
   show(first < 0 ? 0 : first);
   return wrap;
