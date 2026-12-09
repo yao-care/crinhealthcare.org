@@ -2014,6 +2014,11 @@ button.mb-cell:hover, button.mb-head:hover, button.mb-env:hover { background: va
 /* Excel 佐證：表格上、頁籤下，跟 Excel 一樣 */
 .pf-xl { display: grid; grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr); gap: var(--space-md); align-items: start; margin-bottom: var(--space-lg); }
 .pf-xl-main { min-width: 0; }
+.pf-xl.tall .pf-xl-grid { max-height: 75vh; }
+.pf-xl.one { display: block; }
+.pf-nav a.pf-subnav { font-size: var(--text-xs); min-height: 0; padding-top: var(--space-2xs); padding-bottom: var(--space-2xs); margin-left: calc(var(--space-lg) * 2); }
+.pf-nav a.pf-subnav.on { padding-left: calc(var(--space-md) - 4px); }
+.pf-xl.tall .pf-xl-tabs { top: var(--space-md); }
 .pf-xl-grid { max-height: 60vh; overflow: auto; border: 1px solid var(--color-border); background: var(--color-paper); margin-bottom: var(--space-md); }
 .pf-xl-grid table { border-collapse: collapse; font-size: var(--text-sm); width: max-content; }
 .pf-xl-grid th, .pf-xl-grid td { border: 1px solid var(--color-border-soft); padding: var(--space-2xs) var(--space-xs); vertical-align: top; text-align: left; min-width: 3rem; }

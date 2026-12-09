@@ -355,4 +355,18 @@ export function listCollectWorkbooks(ctx, { orgId }) {
   assertCan(ctx, 'view.internal', orgId);
   return q.all('SELECT id, filename, note, size, uploaded_at FROM evidence_files WHERE org_id = ? AND kind = ? ORDER BY uploaded_at DESC', orgId, WORKBOOK_KIND);
 }
+// 院方把一份收集表拆成 A、B 檔上傳：合成一份頁籤清單（依檔名排；同名頁籤留最新上傳那份），給左欄導覽用
+export async function collectSheets(ctx, { orgId }) {
+  const files = listCollectWorkbooks(ctx, { orgId }).sort((a, b) => a.filename.localeCompare(b.filename));
+  const { evidenceSheets } = await import('./evidence.js');
+  const byName = new Map();
+  for (const f of files) {
+    const { sheets } = await evidenceSheets(ctx, f.id, { audited: false });
+    for (const sh of sheets) {
+      const prev = byName.get(sh.name);
+      if (!prev || f.uploaded_at > prev.uploaded_at) byName.set(sh.name, { name: sh.name, evidenceId: f.id, filename: f.filename, uploaded_at: f.uploaded_at, images: sh.images.length, order: prev ? prev.order : byName.size });
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.order - b.order).map(({ order, uploaded_at, ...r }) => r);
+}
 void insert; void newId; void tx;

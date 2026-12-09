@@ -327,32 +327,48 @@ export const needOrg = () => { if (!state.orgId) throw Object.assign(new Error('
 // ── 佐證右側抽屜：點佐證就在畫面右邊看檔案內容（PDF 逐頁轉圖、照片原圖），不用下載 ──
 // list：[{ id, filename }]，可多份；startId 指定先開哪一份。Esc 或點背景關閉。
 // Excel 佐證：工作表頁籤直排在左邊，右邊是該頁籤的表格，內嵌圖片接在表格下方（窄螢幕頁籤改橫排在上）
-async function workbookView(id) {
-  const wb = await get(`evidence/${id}/sheets`);
-  const wrap = h('div', { class: 'pf-xl' });
+// 可傳多份檔（院方把一份收集表拆成 A、B 檔上傳）：頁籤合在一起依檔名排；同名頁籤（例：兩份都有填表說明）留最新上傳那份
+const colName = (c) => { let s = ''; for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+function fillSheet(grid, pics, sh, evId) {
+  const width = Math.max(1, ...sh.rows.map((r) => r.length));
+  grid.replaceChildren(sh.rows.length ? h('table', h('thead', h('tr', h('th', ''), Array.from({ length: width }, (_, c) => h('th', colName(c))))),
+    h('tbody', sh.rows.map((r, ri) => (r.some((v) => v !== '') ? h('tr', h('th', String(ri + 1)), Array.from({ length: width }, (_, c) => {
+      const v = r[c] ?? ''; return h('td', { class: typeof v === 'number' ? 'num' : '' }, v === '' ? '' : h('div', typeof v === 'number' ? v.toLocaleString('zh-TW', { maximumFractionDigits: 4 }) : String(v)));
+    })) : null)))) : h('p', { class: 'muted' }, '這個工作表沒有資料'));
+  pics.replaceChildren(...(sh.images.length ? [h('p', { class: 'pf-small muted' }, `本頁籤附圖 ${sh.images.length} 張（點圖片可放大）`),
+    ...sh.images.map((im) => h('figure', { class: 'pf-drawer-page' }, h('img', { src: `/api/v1/evidence/${evId}/sheet-image/${im.n}`, alt: im.caption || `${sh.name} 第 ${im.no} 張圖`, loading: 'lazy',
+      onclick: (e) => e.currentTarget.parentElement.classList.toggle('zoom') }), h('figcaption', { class: 'pf-small muted' }, `${im.no}. ${im.caption || ''}`)))] : []));
+}
+// 單一頁籤直接放在頁面上（收集表各頁籤的頁面用）
+export function sheetBody(sh, evId) {
+  const grid = h('div', { class: 'pf-xl-grid', tabindex: '0' }); const pics = h('div', { class: 'pf-xl-pics' });
+  fillSheet(grid, pics, sh, evId);
+  return h('div', { class: 'pf-xl one tall' }, h('div', { class: 'pf-xl-main' }, grid, pics));
+}
+export async function workbookView(files, { tall = false } = {}) {
+  files = (Array.isArray(files) ? files : [{ id: files }]).slice().sort((x, y) => String(x.filename || '').localeCompare(String(y.filename || '')));
+  const books = await Promise.all(files.map((f) => get(`evidence/${f.id}/sheets`).then((wb) => ({ f, wb }))));
+  const byName = new Map();
+  for (const { f, wb } of books) for (const sh of wb.sheets) {
+    const prev = byName.get(sh.name);
+    if (!prev || String(f.uploaded_at || '') > String(prev.f.uploaded_at || '')) byName.set(sh.name, { f, sh, order: prev ? prev.order : byName.size });
+  }
+  const sheets = [...byName.values()].sort((x, y) => x.order - y.order).map(({ f, sh }) => ({ ...sh, evId: f.id }));
+  const wrap = h('div', { class: `pf-xl${tall ? ' tall' : ''}` });
   const grid = h('div', { class: 'pf-xl-grid', tabindex: '0' });
   const pics = h('div', { class: 'pf-xl-pics' });
-  const bar = h('div', { class: 'pf-xl-tabs', role: 'tablist', 'aria-label': '工作表' });
-  const colName = (c) => { let s = ''; for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+  const bar = h('div', { class: 'pf-xl-tabs', role: 'tablist', 'aria-label': '工作表', 'aria-orientation': 'vertical' });
   function show(i) {
-    const sh = wb.sheets[i];
+    const sh = sheets[i];
     [...bar.children].forEach((b, k) => b.setAttribute('aria-selected', String(k === i)));
-    const width = Math.max(1, ...sh.rows.map((r) => r.length));
-    grid.replaceChildren(sh.rows.length ? h('table', h('thead', h('tr', h('th', ''), Array.from({ length: width }, (_, c) => h('th', colName(c))))),
-      h('tbody', sh.rows.map((r, ri) => (r.some((v) => v !== '') ? h('tr', h('th', String(ri + 1)), Array.from({ length: width }, (_, c) => {
-        const v = r[c] ?? ''; return h('td', { class: typeof v === 'number' ? 'num' : '' }, v === '' ? '' : h('div', typeof v === 'number' ? v.toLocaleString('zh-TW', { maximumFractionDigits: 4 }) : String(v)));
-      })) : null)))) : h('p', { class: 'muted' }, '這個工作表沒有資料'));
-    pics.replaceChildren(...(sh.images.length ? [h('p', { class: 'pf-small muted' }, `本頁籤附圖 ${sh.images.length} 張（點圖片可放大）`),
-      ...sh.images.map((im) => h('figure', { class: 'pf-drawer-page' }, h('img', { src: `/api/v1/evidence/${id}/sheet-image/${im.n}`, alt: im.caption || `${sh.name} 第 ${im.no} 張圖`, loading: 'lazy',
-        onclick: (e) => e.currentTarget.parentElement.classList.toggle('zoom') }), h('figcaption', { class: 'pf-small muted' }, `${im.no}. ${im.caption || ''}`)))] : []));
+    fillSheet(grid, pics, sh, sh.evId);
     grid.scrollTo?.(0, 0);
     wrap.closest('.pf-drawer-body')?.scrollTo?.(0, 0);
   }
-  wb.sheets.forEach((sh, i) => bar.append(h('button', { type: 'button', role: 'tab', class: 'pf-xl-tab', onclick: () => show(i) }, sh.name + (sh.images.length ? ` 📎${sh.images.length}` : ''))));
-  bar.setAttribute('aria-orientation', 'vertical');
+  sheets.forEach((sh, i) => bar.append(h('button', { type: 'button', role: 'tab', class: 'pf-xl-tab', onclick: () => show(i) }, sh.name + (sh.images.length ? ` 📎${sh.images.length}` : ''))));
   wrap.append(bar, h('div', { class: 'pf-xl-main' }, grid, pics));
-  const first = wb.sheets.findIndex((s) => s.name !== '填表說明');
-  show(first < 0 ? 0 : first);
+  const first = sheets.findIndex((s) => s.name !== '填表說明');
+  if (sheets.length) show(first < 0 ? 0 : first);
   return wrap;
 }
 export function showEvidence(list, startId) {
@@ -379,7 +395,7 @@ export function showEvidence(list, startId) {
         h('img', { src: `/api/v1/evidence/${ev.id}/preview/${i + 1}`, alt: `${info.filename} 第 ${i + 1} 頁`, loading: i ? 'lazy' : 'eager', title: '點一下放大／縮回',
           onclick: (e) => e.currentTarget.parentElement.classList.toggle('zoom') }),
         h('figcaption', { class: 'pf-small muted' }, `${info.pages > 1 ? `第 ${i + 1}／${info.pages} 頁｜` : ''}點圖片可放大`)))
-        : /\.xlsx$/i.test(info.filename) ? [await workbookView(ev.id)]
+        : /\.xlsx$/i.test(info.filename) ? [await workbookView([ev])]
         : [h('p', { class: 'muted' }, '這種檔案（Word 等）無法在畫面上預覽，請開啟原始檔。')];
       body.replaceChildren(h('div', { class: 'pf-drawer-meta' }, meta, raw), ...pages);
     } catch (e) { body.replaceChildren(h('p', { class: 'pf-err' }, e.message)); }

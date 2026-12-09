@@ -127,7 +127,24 @@ function buildNav() {
       ? (code ? h('a', { href: `https://crinhealthcare.org/${code}/`, target: '_blank', rel: 'noopener' }, label) : null)
       : h('a', { href }, label))));
   }).filter(Boolean));
+  workbookNav();
 }
+
+// 活動數據收集表的頁籤（A、B 拆檔合成一份）列在左欄「活動數據收集表」底下
+let wbNavSeq = 0;
+async function workbookNav() {
+  const seq = ++wbNavSeq;
+  const parent = $('#pfNav a[href="#/workbooks"]'); if (!parent || !state.orgId) return;
+  let sheets = [];
+  try { sheets = await get('collect-workbooks/sheets', { orgId: state.orgId }); } catch { return; }
+  if (seq !== wbNavSeq || !parent.isConnected) return;
+  parent.parentElement.querySelectorAll('a.pf-subnav').forEach((a) => a.remove());
+  parent.after(...sheets.map((sh, i) => h('a', { href: `#/workbooks/${i + 1}`, class: 'pf-subnav' }, sh.name)));
+  const path = currentPath();
+  const sub = [...parent.parentElement.querySelectorAll('a.pf-subnav')].find((a) => a.getAttribute('href') === `#${path}`);
+  if (sub) { parent.parentElement.querySelectorAll('a.on').forEach((a) => a.classList.remove('on')); sub.classList.add('on'); }
+}
+window.addEventListener('pf:workbooks-changed', () => workbookNav());
 
 async function refreshBell() {
   try {

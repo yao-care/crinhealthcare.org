@@ -1,6 +1,6 @@
 // 資料來源探索與知識庫（PRD §6.2、§11）＋佐證文件庫（M05）
 import { state, get, post, patch, upload, h, route, page, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
-  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink, download, showEvidence } from '../core.js';
+  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink, download, showEvidence, sheetBody } from '../core.js';
 
 export function register() {
   route('/sources', sources, { title: '資料來源與追查' });
@@ -8,6 +8,7 @@ export function register() {
   route('/evidence', evidence, { title: '佐證文件庫' });
   route('/inbox', inbox, { title: '資料收件匣' });
   route('/workbooks', workbooks, { title: '活動數據收集表' });
+  route('/workbooks/:n', workbookSheet, { title: '活動數據收集表' });
 }
 
 const ST = { open: ['待處理', 'todo'], asking: ['詢問中', 'info'], referred: ['已轉介', 'info'], escalated: ['已移交統籌', 'warn'], found: ['已找到', 'ok'], closed: ['已結案', ''] };
@@ -223,20 +224,33 @@ async function workbooks() {
     h('li', `${r.year - 1911} 年：新增 ${r.created || 0} 筆月數值${r.new_version ? `、更新 ${r.new_version} 筆` : ''}${r.duplicate ? `、${r.duplicate} 筆系統已有（只補上佐證連結）` : ''}`),
     h('li', `附圖 ${r.images} 張存成佐證；設備清冊 ${r.devices} 台`),
     ...(r.skipped || []).map((t) => h('li', { class: 'pf-err' }, `未匯入：${t}`))]);
-  return page('活動數據收集表', { intro: '院方彙整的 Excel（多個頁籤）。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）、內嵌圖片存成佐證；匯出時以原檔為範本，頁籤、圖片、格式都保留，資料格換成系統裡的最新值。' },
-    can('obs.write') ? card('上傳並匯入', h('div', { class: 'pf-bar' }, fileIn, action('上傳並匯入', async () => {
-      const f = fileIn.files[0]; if (!f) { toast('請先選檔案', 'warn'); return; }
-      const r = await upload('collect-workbooks', { orgId }, f);
-      wbLast = { org: orgId, name: f.name, r }; toast('已匯入'); render();
-    }, 'primary')), wbLast ? h('div', h('p', h('b', wbLast.name)), summary(wbLast.r)) : null) : null,
-    card(`已匯入的收集表（${rows.length}）`, table([
+  // A、B 等拆檔視為同一份收集表：頁籤合併，列在左邊導覽列「活動數據收集表」底下
+  const sheets = rows.length ? await get('collect-workbooks/sheets', { orgId }) : [];
+  return page('活動數據收集表', { intro: '院方彙整的 Excel（拆成多個檔也合成一份），各頁籤列在左邊導覽列，點了看內容與附圖。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）；匯出時以原檔為範本，資料格換成系統裡的最新值。' },
+    card(`頁籤（${sheets.length}）`, sheets.length ? h('ol', { class: 'pf-xl-index' }, sheets.map((sh, i) => h('li', link(`#/workbooks/${i + 1}`, sh.name), sh.images ? h('span', { class: 'muted pf-small' }, ` 附圖 ${sh.images} 張`) : null)))
+      : h('p', { class: 'muted' }, '還沒有上傳收集表')),
+    card('匯出與原始檔', table([
       { label: '檔案', render: (e) => evidenceLink(e) },
-      { label: '說明', key: 'note' },
       { label: '大小', render: (e) => `${(e.size / 1048576).toFixed(1)} MB` },
       { label: '上傳', render: (e) => fmtDate(e.uploaded_at) },
       { label: '', render: (e) => h('div', { class: 'pf-actions' },
-        btn('線上看', () => showEvidence([e])),
         can('export.download') || can('view.internal') ? btn('📥 匯出 Excel', () => download('exports/collect-workbook', { orgId, evidenceId: e.id })) : null,
-        can('obs.write') ? action('重新匯入', async () => { const r = await post(`collect-workbooks/${e.id}/import`, { orgId }); wbLast = { org: orgId, name: e.filename, r }; toast('已重新匯入'); render(); }) : null) }],
-    rows, { empty: '還沒有上傳收集表' })));
+        can('obs.write') ? action('重新匯入', async () => { const r = await post(`collect-workbooks/${e.id}/import`, { orgId }); wbLast = { org: orgId, name: e.filename, r }; toast('已重新匯入'); window.dispatchEvent(new Event('pf:workbooks-changed')); render(); }) : null) }],
+      rows.slice().sort((x, y) => x.filename.localeCompare(y.filename)), { empty: '還沒有上傳收集表' })),
+    can('obs.write') ? card('上傳並匯入', h('div', { class: 'pf-bar' }, fileIn, action('上傳並匯入', async () => {
+      const f = fileIn.files[0]; if (!f) { toast('請先選檔案', 'warn'); return; }
+      const r = await upload('collect-workbooks', { orgId }, f);
+      wbLast = { org: orgId, name: f.name, r }; toast('已匯入'); window.dispatchEvent(new Event('pf:workbooks-changed')); render();
+    }, 'primary')), wbLast ? h('div', h('p', h('b', wbLast.name)), summary(wbLast.r)) : null) : null);
+}
+
+// 收集表單一頁籤（左邊導覽列「活動數據收集表」底下的子項目）
+async function workbookSheet({ n }) {
+  const orgId = needOrg();
+  const sheets = await get('collect-workbooks/sheets', { orgId });
+  const sh = sheets[Number(n) - 1];
+  if (!sh) return page('活動數據收集表', { crumbs: [['#/workbooks', '活動數據收集表']] }, card('', h('p', { class: 'muted' }, '找不到這個頁籤，可能已重新上傳收集表')));
+  const wb = await get(`evidence/${sh.evidenceId}/sheets`);
+  const data = wb.sheets.find((s) => s.name === sh.name);
+  return page(sh.name, { crumbs: [['#/workbooks', '活動數據收集表']], intro: `來源：${sh.filename}` }, sheetBody(data, sh.evidenceId));
 }

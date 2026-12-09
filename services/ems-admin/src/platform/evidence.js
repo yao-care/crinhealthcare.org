@@ -230,12 +230,12 @@ async function workbookParts(ev) {
   wbCache.set(ev.sha256, out); if (wbCache.size > 3) wbCache.delete(wbCache.keys().next().value);
   return out;
 }
-export async function evidenceSheets(ctx, id, { ip } = {}) {
+export async function evidenceSheets(ctx, id, { ip, audited = true } = {}) {
   const ev = evidenceInfo(ctx, id);
   const full = q.get('SELECT * FROM evidence_files WHERE id = ?', id);
   if (!isWorkbook(full)) throw bad('這個檔案不是 Excel（.xlsx）');
   const { sheets } = await workbookParts(full);
-  audit({ actor: ctx.userId, actorName: ctx.name, orgId: ev.org_id, action: 'evidence.preview', targetType: 'evidence', targetId: id, ip });
+  if (audited) audit({ actor: ctx.userId, actorName: ctx.name, orgId: ev.org_id, action: 'evidence.preview', targetType: 'evidence', targetId: id, ip });
   return { ...ev, sheets };
 }
 export async function evidenceSheetImage(ctx, id, n) {
