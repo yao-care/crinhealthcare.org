@@ -1,7 +1,7 @@
 // 標的台帳（PRD §7.2）、標的詳細、數據檢視與版本
 import { state, get, post, patch, del, h, route, page, card, table, link, chip, domainChip, workChip, ownerChip, applicChip, valueStateChip, qualityChip, sevChip,
   fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, formModal, modal, confirmBox, toast, can, setQuery, searchBox, select, needOrg, render, note, dl, tabs,
-  metricName, metricOf, itemOf, assetTypeName, itemOptions, metricOptions, userOptions, download } from '../core.js';
+  metricName, metricOf, itemOf, assetTypeName, itemOptions, metricOptions, userOptions, download, showEvidence, evidenceLink } from '../core.js';
 
 // 標的的上一層：盤點承辦／院所管理者回「院所盤點」，保管者回「我負責的項目」
 const backCrumb = () => {
@@ -198,6 +198,7 @@ async function detail({ id }, qy) {
       can('asset.applicability', orgId) ? action('判定適用性', () => judge(a)) : null,
       can('asset.applicability.approve', orgId) && a.applicability === 'not_applicable' && !a.applicability_approved_by ? action('核准不適用', async () => {
         await post(`assets/${id}/applicability/approve`, { approve: true }); toast('已核准'); render(); }) : null,
+      a.asset_type === 'power_account' ? btn(`📥 匯出 ${state.year - 1911} 年用電量表`, () => download('exports/elec-usage', { orgId, year: state.year }), '', { title: '依台電電費單整理的用電量表（Excel），右側附每張帳單內容' }) : null,
       can('search.write', orgId) ? btn('🔎 尋找來源', () => go(`#/sources?assetId=${id}&q=${encodeURIComponent(d.item?.name || a.name)}`)) : null,
       can('asset.write', orgId) ? action('複製為新標的', async () => { const r = await post(`assets/${id}/clone`, {}); toast('已複製'); go(`#/assets/${r.id}`); }) : null,
       can('asset.write', orgId) && a.status === 'active' ? action('停用', () => disable(a), 'danger-btn') : null,
@@ -253,7 +254,7 @@ export function obsTable(obs) {
     { label: '值狀態', render: (o) => valueStateChip(o.value_state) },
     { label: '來源', render: (o) => o.source_name },
     { label: '取得方式', render: (o) => ({ api: '自動介接', import: '檔案匯入', manual: '人工', ocr: '辨識＋確認', legacy: '舊系統' }[o.method] || o.method) },
-    { label: '佐證', render: (o) => (o.evidence_count ? chip(`${o.evidence_count} 份`, 'ok') : chip('無', 'warn')) },
+    { label: '佐證', render: (o) => (o.evidence_count ? h('button', { type: 'button', class: 'pf-link', title: '在右邊開啟佐證內容', onclick: async () => { try { showEvidence((await get(`observations/${o.id}`)).evidence); } catch (e) { toast(e.message, 'err'); } } }, `📎 ${o.evidence_count} 份`) : chip('無', 'warn')) },
     { label: '品質', render: (o) => qualityChip(o.quality_status) },
     { label: '版本', render: (o) => `v${o.version}` },
     { label: '提交', render: (o) => `${o.submitted_by_name || '系統'} ${fmtDate(o.submitted_at)}` },
@@ -393,7 +394,7 @@ async function observationDetail({ id }) {
         { label: '品質', render: (v) => qualityChip(v.quality_status) }, { label: '時間', render: (v) => fmtTime(v.submitted_at) }, { label: '說明', key: 'note' }], o.versions)),
       card('分攤與差分（衍生值，不覆寫原始值）', table([{ label: '規則', key: 'rule_code' }, { label: '期間', render: (t) => fmtPeriod(t.period_start, t.period_end) }, { label: '值', num: true, render: (t) => fmtNum(t.value, 4) },
         { label: '方法', render: (t) => h('span', { class: 'pf-mono' }, JSON.stringify(t.method)) }], o.transforms, { empty: '原始期間即為自然月，無需分攤' })),
-      card('佐證', table([{ label: '檔案', render: (e) => h('a', { href: `/api/v1/evidence/${e.id}/file`, target: '_blank', rel: 'noopener' }, e.filename) }, { label: '機敏', key: 'confidentiality' }, { label: '頁', key: 'page' }], o.evidence, { empty: '沒有附佐證' })),
+      card('佐證', table([{ label: '檔案', render: (e) => evidenceLink(e, o.evidence) }, { label: '機敏', key: 'confidentiality' }, { label: '頁', key: 'page' }], o.evidence, { empty: '沒有附佐證' })),
       card('檢核結果', table([{ label: '規則', key: 'rule_code' }, { label: '嚴重度', render: (r) => sevChip(r.severity) }, { label: '訊息', key: 'message' }, { label: '時間', render: (r) => fmtTime(r.started_at) }], o.validations, { empty: '尚未檢核' })),
       card('已成為採用值', table([{ label: '資料集', render: (f) => link(`#/datasets/${f.dataset_id}`, f.dataset_name) }, { label: '狀態', key: 'dataset_status' }, { label: '值', render: (f) => `${fmtNum(f.value)} ${f.unit}` }], o.facts, { empty: '尚未被採用' }))));
 }

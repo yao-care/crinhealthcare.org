@@ -1,6 +1,6 @@
 // 資料來源探索與知識庫（PRD §6.2、§11）＋佐證文件庫（M05）
 import { state, get, post, patch, upload, h, route, page, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
-  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName } from '../core.js';
+  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink } from '../core.js';
 
 export function register() {
   route('/sources', sources, { title: '資料來源與追查' });
@@ -147,7 +147,7 @@ async function evidence(_, qy) {
       toast(r.duplicate ? '同一份檔案已存在（以雜湊比對），未重複保存' : '已上傳'); render();
     }, 'primary'))) : null,
     card(null, h('div', { class: 'pf-bar' }, searchBox(qy.q || '', (v) => setQuery({ q: v }), '搜尋檔名、種類、說明')),
-      table([{ label: '檔案', render: (e) => (e.canOpen ? h('a', { href: `/api/v1/evidence/${e.id}/file`, target: '_blank', rel: 'noopener' }, e.filename) : h('span', e.filename, ' ', chip('無權開啟'))) },
+      table([{ label: '檔案', render: (e) => (e.canOpen ? evidenceLink(e) : h('span', e.filename, ' ', chip('無權開啟'))) },
         { label: '種類', key: 'kind' }, { label: '機敏', render: (e) => chip(...(CONF[e.confidentiality] || [e.confidentiality])) }, { label: '標的', render: (e) => (e.asset_id ? link(`#/assets/${e.asset_id}`, e.asset_name) : '—') },
         { label: '被引用', render: (e) => `${e.obs_count} 筆觀測` }, { label: '大小', render: (e) => `${Math.round(e.size / 1024)} KB` }, { label: '雜湊', render: (e) => h('span', { class: 'pf-mono', title: e.sha256 }, e.sha256.slice(0, 12)) },
         { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
@@ -200,7 +200,7 @@ async function inbox(_, qy) {
   return page('資料收件匣', { intro: '先把資料收進來就好，不用分類、不用填表。檔案原樣保存（同一份不會重複存）；之後再逐一整理進系統，整理完標「已整理」並寫下做了什麼。' },
     can('obs.write') ? card('上傳到收件匣', h('div', { class: 'pf-inbox-note' }, h('label', '這批檔案的說明', noteIn)), drop, fileIn, log) : null,
     card(null, tabs([['#/inbox?status=pending', '待整理'], ['#/inbox?status=done', '已整理'], ['#/inbox?status=skipped', '不需整理'], ['#/inbox?status=all', '全部']], `#/inbox?status=${status}`),
-      table([{ label: '檔案', render: (e) => h('a', { href: `/api/v1/evidence/${e.id}/file`, target: '_blank', rel: 'noopener' }, e.filename) },
+      table([{ label: '檔案', render: (e) => evidenceLink(e) },
         { label: '說明', render: (e) => e.inbox_note || '—' }, { label: '狀態', render: (e) => chip(...(INB[e.inbox_status] || [e.inbox_status, ''])) },
         { label: '整理結果', render: (e) => (e.inbox_result ? h('span', { title: `${e.done_by_name || ''} ${fmtDate(e.inbox_done_at)}` }, e.inbox_result) : '—') },
         { label: '大小', num: true, render: (e) => `${Math.max(1, Math.round(e.size / 1024)).toLocaleString('zh-TW')} KB` },

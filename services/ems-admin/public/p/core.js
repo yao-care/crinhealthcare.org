@@ -323,3 +323,44 @@ export function download(path, query) {
   const a = h('a', { href: `${path.startsWith('/') ? path : `/api/v1/${path}`}${qs}`, target: '_blank', rel: 'noopener' }); document.body.append(a); a.click(); a.remove();
 }
 export const needOrg = () => { if (!state.orgId) throw Object.assign(new Error('請先在上方選擇院所'), { status: 400 }); return state.orgId; };
+
+// ── 佐證右側抽屜：點佐證就在畫面右邊看檔案內容（PDF 逐頁轉圖、照片原圖），不用下載 ──
+// list：[{ id, filename }]，可多份；startId 指定先開哪一份。Esc 或點背景關閉。
+export function showEvidence(list, startId) {
+  list = (list || []).filter((e) => e?.id);
+  if (!list.length) { toast('這筆沒有附佐證', 'warn'); return; }
+  document.querySelector('.pf-drawer-back')?.remove();
+  const back = h('div', { class: 'pf-drawer-back' });
+  const body = h('div', { class: 'pf-drawer-body' });
+  const title = h('h2', { id: 'pfDrawerTitle' }, '佐證');
+  const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const tabsEl = list.length > 1 ? h('div', { class: 'pf-drawer-tabs', role: 'tablist' }) : null;
+  async function open(ev) {
+    if (tabsEl) [...tabsEl.children].forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === ev.id)));
+    title.textContent = ev.filename || '佐證';
+    body.replaceChildren(h('p', { class: 'muted' }, '載入中…'));
+    try {
+      const info = await get(`evidence/${ev.id}/preview`);
+      const meta = h('p', { class: 'pf-small muted' }, [info.kind, info.uploaded_by_name ? `${info.uploaded_by_name} 上傳` : null, info.uploaded_at ? fmtDate(info.uploaded_at) : null,
+        `${Math.max(1, Math.round(info.size / 1024)).toLocaleString('zh-TW')} KB`, `sha256 ${info.sha256.slice(0, 12)}`].filter(Boolean).join('｜'));
+      const raw = h('a', { href: `/api/v1/evidence/${ev.id}/file`, target: '_blank', rel: 'noopener', class: 'pf-link' }, '開啟原始檔 ↗');
+      const pages = info.pages ? Array.from({ length: info.pages }, (_, i) => h('figure', { class: 'pf-drawer-page' },
+        h('img', { src: `/api/v1/evidence/${ev.id}/preview/${i + 1}`, alt: `${info.filename} 第 ${i + 1} 頁`, loading: i ? 'lazy' : 'eager', title: '點一下放大／縮回',
+          onclick: (e) => e.currentTarget.parentElement.classList.toggle('zoom') }),
+        h('figcaption', { class: 'pf-small muted' }, `${info.pages > 1 ? `第 ${i + 1}／${info.pages} 頁｜` : ''}點圖片可放大`)))
+        : [h('p', { class: 'muted' }, '這種檔案（Excel、Word 等）無法在畫面上預覽，請開啟原始檔。')];
+      body.replaceChildren(h('div', { class: 'pf-drawer-meta' }, meta, raw), ...pages);
+    } catch (e) { body.replaceChildren(h('p', { class: 'pf-err' }, e.message)); }
+  }
+  if (tabsEl) for (const ev of list) tabsEl.append(h('button', { type: 'button', role: 'tab', class: 'pf-tab', 'data-id': ev.id, onclick: () => open(ev) }, ev.filename));
+  const panel = h('aside', { class: 'pf-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pfDrawerTitle' },
+    h('div', { class: 'pf-drawer-head' }, title, h('button', { type: 'button', class: 'ghost', 'aria-label': '關閉', onclick: close }, '✕')), tabsEl, body);
+  back.append(panel);
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.append(back);
+  open(list.find((e) => e.id === startId) || list[0]);
+}
+// 佐證檔名做成「點了在右邊開」的連結
+export const evidenceLink = (ev, list) => h('a', { href: `/api/v1/evidence/${ev.id}/file`, class: 'pf-link', onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); showEvidence(list || [ev], ev.id); } }, ev.filename);

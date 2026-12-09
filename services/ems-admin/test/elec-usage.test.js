@@ -1,0 +1,102 @@
+// 用電量表匯出（院所 Excel 格式）＋佐證線上預覽：帳單月份歸屬、年度彙總不混進月份、右側附帳單內容
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const tmp = mkdtempSync(join(tmpdir(), 'ems-elec-'));
+process.env.PLATFORM_DB = join(tmp, 'platform.sqlite');
+process.env.AUDIT_DATA_DIR = join(tmp, 'data');
+process.env.AUDIT_UPLOADS_DIR = join(tmp, 'uploads');
+process.env.REPO_DIR = join(tmp, 'repo');
+process.env.ACCOUNTS_FILE = join(tmp, 'accounts.json');
+process.env.PLATFORM_SCHEDULER = '0';
+process.env.JWT_SECRET = 'test-secret-0123456789';
+mkdirSync(join(tmp, 'repo', 'src', 'content', 'hospitals'), { recursive: true });
+writeFileSync(join(tmp, 'repo', 'src', 'content', 'hospitals', 'yuli.json'), JSON.stringify({ name: '臺北榮民總醫院玉里分院' }));
+writeFileSync(join(tmp, 'repo', 'src', 'content', 'hospitals', 'other.json'), JSON.stringify({ name: '另一家醫院' }));
+
+const db = await import('../src/platform/db.js');
+const { runSeeds } = await import('../src/platform/seed.js');
+const users = await import('../src/platform/users.js');
+const authz = await import('../src/platform/authz.js');
+const A = await import('../src/platform/assets.js');
+const S = await import('../src/platform/sources.js');
+const O = await import('../src/platform/observations.js');
+const E = await import('../src/platform/evidence.js');
+const EU = await import('../src/platform/elec-usage.js');
+const { unzip } = await import('../src/xlsx.js');
+db.openDb(); runSeeds();
+const q = db.q;
+const org = authz.orgByHid('yuli').id;
+const a1 = users.bootstrapSysadmin({ username: 'admin1', displayName: '管理員甲', password: 'Admin12345x' });
+const ctxOf = (id) => { q.run('UPDATE users SET must_change = 0 WHERE id = ?', id); return authz.contextFor({ uid: id }); };
+const sa = ctxOf(a1);
+const mk = (u, roles) => ctxOf(users.createUser(sa, { username: u, displayName: u, password: 'Passw0rd123', grants: roles.map((role) => ({ role, scopeType: 'org', scopeId: org })) }).id);
+const adm = mk('adm', ['org_admin', 'collector', 'reporter']);
+const outsider = ctxOf(users.createUser(sa, { username: 'out', displayName: 'out', password: 'Passw0rd123', grants: [{ role: 'org_admin', scopeType: 'org', scopeId: authz.orgByHid('other').id }] }).id);
+
+// 1×1 PNG
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf00000301010018dd8db40000000049454e44ae426082', 'hex');
+const hasPdftoppm = (() => { try { execFileSync('pdftoppm', ['-v'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+function tinyPdf() {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>'];
+  let out = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj ${o} endobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(out);
+}
+
+const asset = A.createAsset(adm, { orgId: org, domain: 'electricity', assetType: 'power_account', name: '外購電力（合計）' });
+const assetId = asset.id || asset;
+const src = S.saveSource(adm, { assetId, name: '本院', sourceType: 'bill', location: '臺北市某路 1 號', note: '16-71-1200-11-1' });
+S.saveSource(adm, { assetId, name: '門診部', sourceType: 'bill', location: '臺北市某街 2 號', note: '16-73-3530-10-5 等 4 個電號' });
+const srcId = src.id || src;
+
+test('帳單依用電期間歸月；年度彙總放「清冊原登錄」，不混進月份', async () => {
+  const pdf = await E.storeEvidence(adm, { orgId: org, filename: '114年09月份電費清單.pdf', data: tinyPdf() });
+  const img = await E.storeEvidence(adm, { orgId: org, filename: '7月帳單照片.png', data: PNG });
+  O.addObservation(adm, { assetId, metricCode: 'elec_purchased_kwh', periodStart: '2025-08-01', periodEnd: '2025-09-01', rawValue: '468700', rawUnit: 'kWh', sourceId: srcId, note: '114年09月份電費清單' }, { evidenceIds: [pdf.id] });
+  O.addObservation(adm, { assetId, metricCode: 'elec_purchased_kwh', periodStart: '2025-06-15', periodEnd: '2025-07-15', rawValue: '30000', rawUnit: 'kWh', sourceId: srcId }, { evidenceIds: [img.id] });
+  O.addObservation(adm, { assetId, metricCode: 'elec_purchased_kwh', periodStart: '2025-01-01', periodEnd: '2026-01-01', rawValue: '4465875.7', rawUnit: 'kWh' }, { method: 'import' });
+  const m = EU.elecUsageModel(adm, { orgId: org, year: 2025 });
+  assert.deepEqual(m.cols.map((c) => c.name), ['本院', '門診部']);
+  assert.equal(m.months[7].label, '114年8月');
+  assert.equal(m.months[7].values[0], 468700);
+  assert.match(m.months[7].notes[0], /本院：114年09月份電費清單；佐證 E\d/);
+  assert.equal(m.months[8].values[0], null, '9 月沒有帳單就留空，不補數');
+  // 跨月帳單依天數分攤（6/15～7/15：6 月 16 天、7 月 14 天）
+  assert.equal(Math.round(m.months[5].values[0]), 16000); assert.equal(Math.round(m.months[6].values[0]), 14000);
+  assert.match(m.months[5].notes[0], /依天數分攤/);
+  assert.equal(m.annualKwh, 4465875.7);
+  assert.equal(m.evidence.length, 2);
+});
+
+test('匯出的 Excel：合計公式、右側附帳單圖片', async () => {
+  const { buffer, filename } = await EU.elecUsageWorkbook(adm, { orgId: org, year: 2025 });
+  assert.match(filename, /114年度用電量/);
+  const files = unzip(buffer);
+  const sheet = files.get('xl/worksheets/sheet1.xml').toString('utf8');
+  assert.match(sheet, /<f>SUM\(B\d+:E\d+\)<\/f>/);
+  assert.match(sheet, /468700/);
+  assert.match(sheet, /【佐證附件】E1/);
+  assert.match(sheet, /<drawing r:id="rId1"\/>/);
+  const media = [...files.keys()].filter((k) => k.startsWith('xl/media/'));
+  assert.equal(media.length, hasPdftoppm ? 2 : 1, 'PDF 轉成圖片、照片原圖都附在右邊');
+  assert.match(files.get('[Content_Types].xml').toString('utf8'), /Extension="png"/);
+  assert.match(files.get('xl/workbook.xml').toString('utf8'), /fullCalcOnLoad/);
+});
+
+test('預覽：有權限才看得到；PDF 逐頁轉圖', async () => {
+  const ev = q.get("SELECT id FROM evidence_files WHERE filename = '114年09月份電費清單.pdf'");
+  await assert.rejects(() => E.evidencePages(outsider, ev.id), /權限/);
+  assert.throws(() => EU.elecUsageModel(outsider, { orgId: org, year: 2025 }));
+  if (!hasPdftoppm) return;
+  const { pages } = await E.evidencePages(adm, ev.id);
+  assert.equal(pages.length, 1);
+  const pg = await E.evidencePageImage(adm, ev.id, 1);
+  assert.equal(pg.mime, 'image/png'); assert.equal(pg.data.readUInt32BE(0), 0x89504e47);
+});

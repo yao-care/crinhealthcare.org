@@ -155,3 +155,53 @@ export async function verifyAllEvidence() {
   }
   return { checked: q.get('SELECT COUNT(*) n FROM evidence_files').n, bad };
 }
+
+// ── 線上預覽：PDF 逐頁轉成 PNG（主機的 pdftoppm），圖片原樣。畫面右側抽屜與「用電量表」匯出共用 ──
+// 預覽檔快取在佐證檔旁的 preview/<雜湊>/，同一份檔案只轉一次；原始檔仍以雜湊驗證後才轉。
+const PREVIEW_MAX_PAGES = 20;
+const IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+export const previewable = (mime) => mime === 'application/pdf' || IMAGE_MIME.has(mime);
+
+async function pdfPages(ev, data) {
+  const { readdir } = await import('node:fs/promises');
+  const { dirname } = await import('node:path');
+  const { execFile } = await import('node:child_process');
+  const dir = join(dirname(dirname(ev.storage_key)), 'preview', ev.sha256);
+  const list = async () => (await readdir(dir).catch(() => [])).filter((f) => /^p-\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+  let files = await list();
+  if (!files.length) {
+    await mkdir(dir, { recursive: true });
+    const src = join(dir, 'src.pdf'); await writeFile(src, data);
+    await new Promise((resolve, reject) => execFile(process.env.PDFTOPPM_PATH || 'pdftoppm', ['-r', '150', '-png', '-l', String(PREVIEW_MAX_PAGES), src, join(dir, 'p')], { timeout: 60000 },
+      (err) => (err ? reject(new HttpError(500, err.code === 'ENOENT' ? '主機沒有安裝 PDF 轉圖工具（pdftoppm），無法預覽' : `PDF 轉圖失敗：${err.message}`)) : resolve())));
+    const { rm } = await import('node:fs/promises'); await rm(src, { force: true });
+    files = await list();
+  }
+  return files.map((f) => join(dir, f));
+}
+
+// 回 { ev, pages: [{ mime, path? , data? }] }；不能預覽的型態 pages 為空
+export async function evidencePages(ctx, id, { ip, audited = true } = {}) {
+  const ev = q.get('SELECT * FROM evidence_files WHERE id = ?', id); if (!ev) throw notFound('佐證');
+  if (!canOpen(ctx, ev)) throw new HttpError(403, '你沒有開啟此佐證的權限', { action: 'view.evidence' });
+  if (!previewable(ev.mime)) return { ev, pages: [] };
+  const data = await readFile(ev.storage_key);
+  if (sha256(data) !== ev.sha256) throw new HttpError(500, '檔案雜湊不符，可能遭竄改，請通知系統管理員');
+  if (audited) audit({ actor: ctx.userId, actorName: ctx.name, orgId: ev.org_id, action: 'evidence.preview', targetType: 'evidence', targetId: id, ip });
+  if (IMAGE_MIME.has(ev.mime)) return { ev, pages: [{ mime: ev.mime, data }] };
+  return { ev, pages: (await pdfPages(ev, data)).map((path) => ({ mime: 'image/png', path })) };
+}
+
+export async function evidencePageImage(ctx, id, page) {
+  const { ev, pages } = await evidencePages(ctx, id, { audited: false });
+  const p = pages[Number(page) - 1]; if (!p) throw notFound('預覽頁');
+  return { ev, mime: p.mime, data: p.data || await readFile(p.path) };
+}
+
+export function evidenceInfo(ctx, id) {
+  const ev = q.get(`SELECT e.id, e.org_id, e.filename, e.mime, e.size, e.sha256, e.kind, e.note, e.confidentiality, e.uploaded_at, u.display_name AS uploaded_by_name
+    FROM evidence_files e LEFT JOIN users u ON u.id = e.uploaded_by WHERE e.id = ?`, id);
+  if (!ev) throw notFound('佐證');
+  if (!canOpen(ctx, ev)) throw new HttpError(403, '你沒有開啟此佐證的權限', { action: 'view.evidence' });
+  return ev;
+}

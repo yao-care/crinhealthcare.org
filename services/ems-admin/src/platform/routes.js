@@ -10,6 +10,7 @@ import * as users from './users.js';
 import * as A from './assets.js';
 import * as S from './sources.js';
 import * as E from './evidence.js';
+import * as EU from './elec-usage.js';
 import * as INB from './inbox.js';
 import * as O from './observations.js';
 import * as I from './imports.js';
@@ -210,6 +211,17 @@ route('GET', '/api/v1/evidence/:id/file', '下載原始佐證（留稽核）', a
   res.end(data); return RAW;
 });
 
+route('GET', '/api/v1/evidence/:id/preview', '佐證線上預覽（PDF 逐頁轉圖）：回頁數與檔案資訊', async (ctx, { params, req }) => {
+  const info = E.evidenceInfo(ctx, params.id);
+  const { pages } = await E.evidencePages(ctx, params.id, { ip: req.socket.remoteAddress });
+  return { ...info, pages: pages.length };
+});
+route('GET', '/api/v1/evidence/:id/preview/:page', '佐證預覽頁（PNG／原圖）', async (ctx, { params, res }) => {
+  const { mime, data } = await E.evidencePageImage(ctx, params.id, params.page);
+  res.writeHead(200, { 'Content-Type': mime, 'Content-Length': data.length, 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' });
+  res.end(data); return RAW;
+});
+
 // ── 觀測 ──
 route('GET', '/api/v1/observations', '原始觀測值（不含已取代版本，includeSuperseded=1 顯示全部）', (ctx, { query }) => O.listObservations(ctx, { ...query, includeSuperseded: query.includeSuperseded === '1' }));
 route('POST', '/api/v1/observations', '新增原始觀測值', (ctx, { body }) => O.addObservation(ctx, body, { method: body.method === 'ocr' ? 'ocr' : 'manual', evidenceIds: body.evidenceIds || [] }));
@@ -237,6 +249,12 @@ route('POST', '/api/v1/ocr/bill', '電費單辨識（結果只是提案，須逐
     return { evidenceId: ev.id, proposals, notes: r.notes, confirmRequired: true };
   } catch (e) { return { evidenceId: ev.id, proposals: [], notes: e.message, disabled: e.code === 'extract_disabled', confirmRequired: true }; }
 }, { multipart: true });
+
+route('GET', '/api/v1/exports/elec-usage', '用電量表（依台電電費單）Excel：orgId、year（西元）；右側附帳單內容', async (ctx, { query, res }) => {
+  const { buffer, filename } = await EU.elecUsageWorkbook(ctx, { orgId: query.orgId, year: query.year });
+  res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buffer.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'private, no-store' });
+  res.end(buffer); return RAW;
+});
 
 // ── 匯入 ──
 route('POST', '/api/v1/import-jobs', '上傳匯入檔並預檢（multipart：file、orgId、kind=observations|assets|ghg_workbook、sourceId）', async (ctx, { req }) => {

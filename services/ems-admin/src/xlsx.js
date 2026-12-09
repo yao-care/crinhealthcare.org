@@ -285,22 +285,29 @@ export function patchWorkbook(buf, patches) {
 // sheets: [{ name, rows: [[cell, …], …], cols?: [寬度], merges?: ['A1:H1'] }]
 //   cell：null／undefined／'' → 空格；number → 數值格；string → inlineStr；
 //         { v, s } → 指定樣式 s：'title'（粗體大字）／'head'（表頭：粗體、底色、框線、換行）／'note'（換行）／'cell'（框線）
-// 樣式只做這四種：產出是給人工轉填能源署申報系統的對照稿，不追求還原原表外觀。
-const STYLE_IDX = { cell: 1, head: 2, title: 3, note: 4 };
+//                    ／'num'（框線＋千分位）／'bold'（框線＋粗體）／'boldnum'（框線＋粗體＋千分位）
+//         { f, s } → 公式格（不含等號；開檔時由 Excel 重算）
+// 選用：sh.images [{ col, row（0 起算）, data: PNG／JPEG Buffer, ext: 'png'|'jpeg', w, h（像素）}] 圖片浮在格子上；sh.heights { 列號(1 起算): 點 }
+// 樣式只做這幾種：產出是對照稿與佐證彙整，不追求還原原表外觀。
+const STYLE_IDX = { cell: 1, head: 2, title: 3, note: 4, num: 5, bold: 6, boldnum: 7 };
 const STYLES_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+  + '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.####"/></numFmts>'
   + '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts>'
   + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
   + '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill></fills>'
   + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
   + '<border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders>'
   + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-  + '<cellXfs count="5">'
+  + '<cellXfs count="8">'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment vertical="top" wrapText="1"/></xf>'
   + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
   + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
+  + '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"><alignment vertical="top"/></xf>'
+  + '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
+  + '<xf numFmtId="164" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"><alignment vertical="top"/></xf>'
   + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
 // 工作表名稱：Excel 限 31 字、不得含 : \ / ? * [ ]，且不可重複
@@ -316,6 +323,7 @@ function cellXml(ref, cell) {
   const isObj = cell !== null && typeof cell === 'object';
   const v = isObj ? cell.v : cell;
   const s = isObj && STYLE_IDX[cell.s] ? ` s="${STYLE_IDX[cell.s]}"` : '';
+  if (isObj && cell.f) return `<c r="${ref}"${s}><f>${esc(String(cell.f).replace(/^=/, ''))}</f></c>`;
   if (v === null || v === undefined || v === '') return s ? `<c r="${ref}"${s}/>` : '';
   if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${s}><v>${v}</v></c>`;
   if (typeof v === 'boolean') return `<c r="${ref}"${s} t="inlineStr"><is><t>${v ? '是' : '否'}</t></is></c>`;
@@ -326,21 +334,46 @@ export function buildWorkbook(sheets) {
   const files = new Map();
   const used = new Set();
   const names = sheets.map((sh) => sheetName(sh.name, used));
+  let hasFormula = false; let media = 0; const drawings = []; const exts = new Set();
   sheets.forEach((sh, i) => {
     const rowsXml = (sh.rows || []).map((row, r) => {
-      const cells = (row || []).map((c, ci) => cellXml(toRef(ci + 1, r + 1), c)).join('');
-      return cells ? `<row r="${r + 1}">${cells}</row>` : '';
+      const cells = (row || []).map((c, ci) => { if (c && typeof c === 'object' && c.f) hasFormula = true; return cellXml(toRef(ci + 1, r + 1), c); }).join('');
+      const ht = sh.heights?.[r + 1];
+      return cells || ht ? `<row r="${r + 1}"${ht ? ` ht="${ht}" customHeight="1"` : ''}>${cells}</row>` : '';
     }).join('');
     const cols = sh.cols?.length
       ? `<cols>${sh.cols.map((w, ci) => `<col min="${ci + 1}" max="${ci + 1}" width="${Number(w) || 12}" customWidth="1"/>`).join('')}</cols>` : '';
     const merges = sh.merges?.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '';
+    let drawing = '';
+    if (sh.images?.length) {
+      const d = drawings.length + 1; drawings.push(d);
+      const EMU = 9525; // 1 像素
+      const anchors = sh.images.map((im, k) => {
+        const n = ++media; const ext = im.ext === 'jpeg' ? 'jpeg' : 'png'; exts.add(ext); files.set(`xl/media/image${n}.${ext}`, im.data); im._file = `image${n}.${ext}`;
+        return `<xdr:oneCellAnchor><xdr:from><xdr:col>${im.col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${im.row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
+          + `<xdr:ext cx="${Math.round(im.w * EMU)}" cy="${Math.round(im.h * EMU)}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${k + 2}" name="${esc(im.name || `佐證 ${k + 1}`)}" descr="${esc(im.descr || im.name || '佐證')}"/>`
+          + '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+          + `<xdr:blipFill><a:blip r:embed="rId${k + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
+          + `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(im.w * EMU)}" cy="${Math.round(im.h * EMU)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:ln w="9525"><a:solidFill><a:srgbClr val="999999"/></a:solidFill></a:ln></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`;
+      });
+      files.set(`xl/drawings/drawing${d}.xml`, Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        + '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        + anchors.join('') + '</xdr:wsDr>', 'utf8'));
+      files.set(`xl/drawings/_rels/drawing${d}.xml.rels`, Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + sh.images.map((im, k) => `<Relationship Id="rId${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${im._file}"/>`).join('')
+        + '</Relationships>', 'utf8'));
+      files.set(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${d}.xml"/></Relationships>`, 'utf8'));
+      drawing = '<drawing r:id="rId1"/>';
+    }
     files.set(`xl/worksheets/sheet${i + 1}.xml`, Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${cols}<sheetData>${rowsXml}</sheetData>${merges}</worksheet>`, 'utf8'));
+      + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${cols}<sheetData>${rowsXml}</sheetData>${merges}${drawing}</worksheet>`, 'utf8'));
   });
   files.set('xl/workbook.xml', Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
     + names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')
-    + '</sheets></workbook>', 'utf8'));
+    + `</sheets>${hasFormula ? '<calcPr calcId="191029" fullCalcOnLoad="1"/>' : ''}</workbook>`, 'utf8'));
   files.set('xl/_rels/workbook.xml.rels', Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
     + names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
@@ -354,6 +387,8 @@ export function buildWorkbook(sheets) {
     + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
     + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     + '<Default Extension="xml" ContentType="application/xml"/>'
+    + [...exts].map((e) => `<Default Extension="${e}" ContentType="image/${e}"/>`).join('')
+    + drawings.map((d) => `<Override PartName="/xl/drawings/drawing${d}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`).join('')
     + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
     + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
     + names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
