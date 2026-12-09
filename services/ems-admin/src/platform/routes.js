@@ -11,6 +11,7 @@ import * as A from './assets.js';
 import * as S from './sources.js';
 import * as E from './evidence.js';
 import * as EU from './elec-usage.js';
+import * as CW from './collect-workbook.js';
 import * as INB from './inbox.js';
 import * as O from './observations.js';
 import * as I from './imports.js';
@@ -220,6 +221,29 @@ route('GET', '/api/v1/evidence/:id/preview/:page', '佐證預覽頁（PNG／原�
   const { mime, data } = await E.evidencePageImage(ctx, params.id, params.page);
   res.writeHead(200, { 'Content-Type': mime, 'Content-Length': data.length, 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' });
   res.end(data); return RAW;
+});
+
+route('GET', '/api/v1/evidence/:id/sheets', 'Excel 佐證線上看：各頁籤儲存格與內嵌圖片清單', (ctx, { params, req }) => E.evidenceSheets(ctx, params.id, { ip: req.socket.remoteAddress }));
+route('GET', '/api/v1/evidence/:id/sheet-image/:n', 'Excel 佐證內嵌圖片', async (ctx, { params, res }) => {
+  const { mime, data } = await E.evidenceSheetImage(ctx, params.id, params.n);
+  res.writeHead(200, { 'Content-Type': mime, 'Content-Length': data.length, 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' });
+  res.end(data); return RAW;
+});
+// ── 活動數據收集表（院方彙整 Excel，多頁籤）：上傳即匯入、以原檔為範本匯出 ──
+route('GET', '/api/v1/collect-workbooks', '已匯入的活動數據收集表（orgId）', (ctx, { query }) => CW.listCollectWorkbooks(ctx, { orgId: query.orgId }));
+route('POST', '/api/v1/collect-workbooks', '上傳活動數據收集表並匯入（multipart：file、orgId）', async (ctx, { req }) => {
+  const { fields, file } = await multipart(req);
+  if (!file) throw bad('沒有檔案');
+  if (!/\.xlsx$/i.test(file.filename)) throw bad('請上傳 .xlsx 檔');
+  assertCan(ctx, 'obs.write', fields.orgId);
+  const ev = await E.storeEvidence(ctx, { orgId: fields.orgId, filename: file.filename, data: file.data, kind: CW.WORKBOOK_KIND, confidentiality: 'internal' });
+  return { evidenceId: ev.id, ...(await CW.importCollectWorkbook(ctx, { orgId: fields.orgId, evidenceId: ev.id })) };
+}, { multipart: true });
+route('POST', '/api/v1/collect-workbooks/:id/import', '重新匯入已上傳的收集表', (ctx, { params, body }) => CW.importCollectWorkbook(ctx, { orgId: body.orgId, evidenceId: params.id }));
+route('GET', '/api/v1/exports/collect-workbook', '活動數據收集表 Excel（以院方原檔為範本，所有頁籤保留，資料格換成系統值）：orgId、evidenceId', async (ctx, { query, res }) => {
+  const { buffer, filename } = await CW.exportCollectWorkbook(ctx, { orgId: query.orgId, evidenceId: query.evidenceId, year: query.year });
+  res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buffer.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'private, no-store' });
+  res.end(buffer); return RAW;
 });
 
 // ── 觀測 ──

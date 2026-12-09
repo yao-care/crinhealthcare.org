@@ -205,3 +205,43 @@ export function evidenceInfo(ctx, id) {
   if (!canOpen(ctx, ev)) throw new HttpError(403, '你沒有開啟此佐證的權限', { action: 'view.evidence' });
   return ev;
 }
+
+// ── Excel 佐證線上看：逐頁籤回儲存格（公式格給 Excel 存的計算值）＋該頁籤內嵌的圖片清單 ──
+const XLSX_MIME = new Set(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+export const isWorkbook = (ev) => XLSX_MIME.has(ev.mime) || /\.xlsx$/i.test(ev.filename || '');
+const wbCache = new Map(); // 同一份檔案短時間內重複開（切頁籤、載圖）不必每次解壓
+async function workbookParts(ev) {
+  const hit = wbCache.get(ev.sha256); if (hit) return hit;
+  const data = await readFile(ev.storage_key);
+  if (sha256(data) !== ev.sha256) throw new HttpError(500, '檔案雜湊不符，可能遭竄改，請通知系統管理員');
+  const { readWorkbook, parseRef } = await import('../xlsx.js');
+  const { workbookImages } = await import('./collect-workbook.js');
+  const { sheets } = readWorkbook(data);
+  const images = workbookImages(data);
+  const out = { sheets: [], images };
+  for (const [name, sh] of sheets) {
+    let maxR = 0; let maxC = 0;
+    const cells = [];
+    for (const [ref, v] of sh.cells) { const { col, row } = parseRef(ref); if (row > 400 || col > 40) continue; maxR = Math.max(maxR, row); maxC = Math.max(maxC, col); cells.push([row, col, v]); }
+    const grid = Array.from({ length: maxR }, () => Array(maxC).fill(''));
+    for (const [r, c, v] of cells) { const n = Number(v); grid[r - 1][c - 1] = v !== '' && Number.isFinite(n) && !/^0\d/.test(v) ? Math.round(n * 10000) / 10000 : v; }
+    out.sheets.push({ name, rows: grid, images: images.filter((i) => i.sheet === name).map((i, k) => ({ n: images.indexOf(i), caption: i.caption, no: k + 1 })) });
+  }
+  wbCache.set(ev.sha256, out); if (wbCache.size > 3) wbCache.delete(wbCache.keys().next().value);
+  return out;
+}
+export async function evidenceSheets(ctx, id, { ip } = {}) {
+  const ev = evidenceInfo(ctx, id);
+  const full = q.get('SELECT * FROM evidence_files WHERE id = ?', id);
+  if (!isWorkbook(full)) throw bad('這個檔案不是 Excel（.xlsx）');
+  const { sheets } = await workbookParts(full);
+  audit({ actor: ctx.userId, actorName: ctx.name, orgId: ev.org_id, action: 'evidence.preview', targetType: 'evidence', targetId: id, ip });
+  return { ...ev, sheets };
+}
+export async function evidenceSheetImage(ctx, id, n) {
+  evidenceInfo(ctx, id);
+  const full = q.get('SELECT * FROM evidence_files WHERE id = ?', id);
+  const { images } = await workbookParts(full);
+  const im = images[Number(n)]; if (!im) throw notFound('圖片');
+  return { mime: `image/${im.ext}`, data: im.data };
+}

@@ -326,6 +326,33 @@ export const needOrg = () => { if (!state.orgId) throw Object.assign(new Error('
 
 // ── 佐證右側抽屜：點佐證就在畫面右邊看檔案內容（PDF 逐頁轉圖、照片原圖），不用下載 ──
 // list：[{ id, filename }]，可多份；startId 指定先開哪一份。Esc 或點背景關閉。
+// Excel 佐證：表格在上、頁籤在下（跟 Excel 一樣），該頁籤的內嵌圖片接在表格下方
+async function workbookView(id) {
+  const wb = await get(`evidence/${id}/sheets`);
+  const wrap = h('div', { class: 'pf-xl' });
+  const grid = h('div', { class: 'pf-xl-grid', tabindex: '0' });
+  const pics = h('div', { class: 'pf-xl-pics' });
+  const bar = h('div', { class: 'pf-xl-tabs', role: 'tablist', 'aria-label': '工作表' });
+  const colName = (c) => { let s = ''; for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+  function show(i) {
+    const sh = wb.sheets[i];
+    [...bar.children].forEach((b, k) => b.setAttribute('aria-selected', String(k === i)));
+    const width = Math.max(1, ...sh.rows.map((r) => r.length));
+    grid.replaceChildren(sh.rows.length ? h('table', h('thead', h('tr', h('th', ''), Array.from({ length: width }, (_, c) => h('th', colName(c))))),
+      h('tbody', sh.rows.map((r, ri) => (r.some((v) => v !== '') ? h('tr', h('th', String(ri + 1)), Array.from({ length: width }, (_, c) => {
+        const v = r[c] ?? ''; return h('td', { class: typeof v === 'number' ? 'num' : '' }, typeof v === 'number' ? v.toLocaleString('zh-TW', { maximumFractionDigits: 4 }) : String(v));
+      })) : null)))) : h('p', { class: 'muted' }, '這個工作表沒有資料'));
+    pics.replaceChildren(...(sh.images.length ? [h('p', { class: 'pf-small muted' }, `本頁籤附圖 ${sh.images.length} 張（點圖片可放大）`),
+      ...sh.images.map((im) => h('figure', { class: 'pf-drawer-page' }, h('img', { src: `/api/v1/evidence/${id}/sheet-image/${im.n}`, alt: im.caption || `${sh.name} 第 ${im.no} 張圖`, loading: 'lazy',
+        onclick: (e) => e.currentTarget.parentElement.classList.toggle('zoom') }), h('figcaption', { class: 'pf-small muted' }, `${im.no}. ${im.caption || ''}`)))] : []));
+    grid.scrollTo?.(0, 0);
+  }
+  wb.sheets.forEach((sh, i) => bar.append(h('button', { type: 'button', role: 'tab', class: 'pf-xl-tab', onclick: () => show(i) }, sh.name + (sh.images.length ? ` 📎${sh.images.length}` : ''))));
+  wrap.append(grid, bar, pics);
+  const first = wb.sheets.findIndex((s) => s.name !== '填表說明');
+  show(first < 0 ? 0 : first);
+  return wrap;
+}
 export function showEvidence(list, startId) {
   list = (list || []).filter((e) => e?.id);
   if (!list.length) { toast('這筆沒有附佐證', 'warn'); return; }
@@ -337,7 +364,8 @@ export function showEvidence(list, startId) {
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const tabsEl = list.length > 1 ? h('div', { class: 'pf-drawer-tabs', role: 'tablist' }) : null;
   async function open(ev) {
-    if (tabsEl) [...tabsEl.children].forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === ev.id)));
+    if (tabsEl && !many) [...tabsEl.children].forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === ev.id)));
+    if (picker) picker.value = ev.id;
     title.textContent = ev.filename || '佐證';
     body.replaceChildren(h('p', { class: 'muted' }, '載入中…'));
     try {
@@ -349,11 +377,17 @@ export function showEvidence(list, startId) {
         h('img', { src: `/api/v1/evidence/${ev.id}/preview/${i + 1}`, alt: `${info.filename} 第 ${i + 1} 頁`, loading: i ? 'lazy' : 'eager', title: '點一下放大／縮回',
           onclick: (e) => e.currentTarget.parentElement.classList.toggle('zoom') }),
         h('figcaption', { class: 'pf-small muted' }, `${info.pages > 1 ? `第 ${i + 1}／${info.pages} 頁｜` : ''}點圖片可放大`)))
-        : [h('p', { class: 'muted' }, '這種檔案（Excel、Word 等）無法在畫面上預覽，請開啟原始檔。')];
+        : /\.xlsx$/i.test(info.filename) ? [await workbookView(ev.id)]
+        : [h('p', { class: 'muted' }, '這種檔案（Word 等）無法在畫面上預覽，請開啟原始檔。')];
       body.replaceChildren(h('div', { class: 'pf-drawer-meta' }, meta, raw), ...pages);
     } catch (e) { body.replaceChildren(h('p', { class: 'pf-err' }, e.message)); }
   }
-  if (tabsEl) for (const ev of list) tabsEl.append(h('button', { type: 'button', role: 'tab', class: 'pf-tab', 'data-id': ev.id, onclick: () => open(ev) }, ev.filename));
+  // 檔案多（例：收集表拆出的上百張附圖）改用下拉選單，不然頁籤會塞滿整個抽屜
+  const many = list.length > 8;
+  const picker = many ? h('select', { class: 'pf-drawer-pick', 'aria-label': `選擇佐證（共 ${list.length} 份）`, onchange: (e) => open(list.find((x) => x.id === e.target.value)) },
+    list.map((ev, i) => h('option', { value: ev.id }, `${i + 1}. ${ev.note || ev.filename}`))) : null;
+  if (tabsEl && !many) for (const ev of list) tabsEl.append(h('button', { type: 'button', role: 'tab', class: 'pf-tab', 'data-id': ev.id, onclick: () => open(ev) }, ev.filename));
+  if (many) { tabsEl.removeAttribute('role'); tabsEl.append(picker); }
   const panel = h('aside', { class: 'pf-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pfDrawerTitle' },
     h('div', { class: 'pf-drawer-head' }, title, h('button', { type: 'button', class: 'ghost', 'aria-label': '關閉', onclick: close }, '✕')), tabsEl, body);
   back.append(panel);

@@ -100,3 +100,34 @@ test('預覽：有權限才看得到；PDF 逐頁轉圖', async () => {
   const pg = await E.evidencePageImage(adm, ev.id, 1);
   assert.equal(pg.mime, 'image/png'); assert.equal(pg.data.readUInt32BE(0), 0x89504e47);
 });
+
+test('活動數據收集表：多頁籤匯入逐月數值與內嵌圖片，重匯不重複，匯出保留所有頁籤並帶回系統值', async () => {
+  const { buildWorkbook, readWorkbook } = await import('../src/xlsx.js');
+  const CW = await import('../src/platform/collect-workbook.js');
+  const months = Array.from({ length: 12 }, (_, i) => [`114年${i + 1}月`, 1000 + i, i === 7 ? null : 10 + i, null, null, null, { f: `SUM(B${8 + i}:F${8 + i})` }, '']);
+  const { buffer: buf } = buildWorkbook([
+    { name: '填表說明', rows: [['說明']] },
+    { name: '用電量', rows: [['某醫院 114年度用電量（依台電電費單）'], ['說明'], [], ['據點', '本院', '門診部', '（其他電號）'], ['地址', 'a', 'b'], ['電號', 'x', 'y'], ['用電期間／月份', '度', '度', '度', '度', '度', '當月合計(度)', '備註'], ...months],
+      images: [{ col: 9, row: 0, data: PNG, ext: 'png', w: 10, h: 10, name: 'p1' }] },
+    { name: '用水量', rows: [['某醫院 114年度用水量'], [], [], ['據點', '日間病房'], ['水表號', 'W-1'], ['月份', '度', '當月合計(度)', '備註'], ['114年11月', 830, null, '日間病房：114/11/01~11/28'], ['114年12月', 898, null, '日間病房：114/11/29~12/31']] },
+  ]);
+  const ev = await E.storeEvidence(adm, { orgId: org, filename: '收集表.xlsx', data: buf, kind: CW.WORKBOOK_KIND });
+  const r1 = await CW.importCollectWorkbook(adm, { orgId: org, evidenceId: ev.id });
+  assert.equal(r1.year, 2025);
+  assert.equal(r1.images, 1);
+  assert.equal(r1.created + r1.duplicate, 23 + 2, JSON.stringify(r1)); // 前一個測試已登錄的 8 月帳單只補佐證、不重建
+  const w = q.get("SELECT period_start, period_end FROM observations WHERE metric_code = 'water_withdrawal_m3' AND raw_value = '830'");
+  assert.deepEqual([w.period_start, w.period_end], ['2025-11-01', '2025-11-29']);
+  const r2 = await CW.importCollectWorkbook(adm, { orgId: org, evidenceId: ev.id });
+  assert.equal(r2.created || 0, 0);
+  const n = q.get("SELECT COUNT(*) n FROM observation_evidence oe JOIN observations o ON o.id = oe.observation_id WHERE o.raw_value = '1000' AND oe.evidence_id <> ?", ev.id).n; // 月數值連到原檔以外，也連到該頁籤附圖
+  assert.ok(n > 0);
+  const out = await CW.exportCollectWorkbook(adm, { orgId: org, evidenceId: ev.id });
+  const { sheets } = readWorkbook(out.buffer);
+  assert.deepEqual([...sheets.keys()], ['填表說明', '用電量', '用水量']);
+  assert.equal(sheets.get('用電量').cells.get('B8'), '1000');
+  assert.ok(sheets.get('用電量').formulas.has('G8'));
+  assert.ok([...unzip(out.buffer).keys()].some((k) => k.startsWith('xl/media/')));
+  assert.match(unzip(out.buffer).get('xl/workbook.xml').toString(), /fullCalcOnLoad="1"/);
+  await assert.rejects(() => CW.importCollectWorkbook(outsider, { orgId: org, evidenceId: ev.id }));
+});

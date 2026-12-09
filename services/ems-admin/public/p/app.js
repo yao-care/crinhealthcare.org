@@ -23,7 +23,7 @@ const NAV = [
   ['📦 盤點', [
     ['#/mine', '我負責的項目', ['custodian']], ['#/inventory', '院所盤點', ['collector', A]],
     ['#/collect', '現場盤點', ['custodian', 'collector', A]], ['#/inbox', '資料收件匣', ['custodian', 'collector', A]],
-    ['#/imports', '匯入與辨識', ['collector', A]], ['#/evidence', '佐證文件庫', ['collector', 'auditor', A]], ['#/sources', '資料來源與追查', ['collector', A]]]],
+    ['#/imports', '匯入與辨識', ['collector', A]], ['#/workbooks', '活動數據收集表', ['collector', 'auditor', A]], ['#/evidence', '佐證文件庫', ['collector', 'auditor', A]], ['#/sources', '資料來源與追查', ['collector', A]]]],
   ['✅ 審核與定版', [
     ['#/quality/review', '待審核採用值', ['reviewer', A]], ['#/quality/cases', '差異案件', ['reviewer', 'reporter', A]],
     ['#/quality/runs', '檢核規則與結果', ['reporter', A]], ['#/datasets', '資料集與定版', ['reviewer', 'reporter', A]],

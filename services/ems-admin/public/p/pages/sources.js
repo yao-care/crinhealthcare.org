@@ -1,12 +1,13 @@
 // 資料來源探索與知識庫（PRD §6.2、§11）＋佐證文件庫（M05）
 import { state, get, post, patch, upload, h, route, page, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
-  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink } from '../core.js';
+  setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink, download, showEvidence } from '../core.js';
 
 export function register() {
   route('/sources', sources, { title: '資料來源與追查' });
   route('/sources/search/:id', searchDetail, { title: '來源追查' });
   route('/evidence', evidence, { title: '佐證文件庫' });
   route('/inbox', inbox, { title: '資料收件匣' });
+  route('/workbooks', workbooks, { title: '活動數據收集表' });
 }
 
 const ST = { open: ['待處理', 'todo'], asking: ['詢問中', 'info'], referred: ['已轉介', 'info'], escalated: ['已移交統籌', 'warn'], found: ['已找到', 'ok'], closed: ['已結案', ''] };
@@ -209,4 +210,33 @@ async function inbox(_, qy) {
           ? h('span', { class: 'pf-actions-inline' }, action('已整理', () => mark(e, 'done')), action('不需整理', () => mark(e, 'skipped'), 'ghost'))
           : action('改回待整理', async () => { await post(`inbox/${e.id}/status`, { status: 'pending' }); toast('已改回待整理'); render(); }, 'ghost')) }],
       rows, { empty: status === 'pending' ? '目前沒有待整理的檔案' : '沒有檔案' })));
+}
+
+// ── 活動數據收集表：院方彙整的多頁籤 Excel（用電量、用水量、柴油、公務車、冷媒、滅火器…）──
+let wbLast = null; // 最近一次匯入結果（換院所清掉）
+async function workbooks() {
+  const orgId = needOrg();
+  if (wbLast?.org !== orgId) wbLast = null;
+  const rows = await get('collect-workbooks', { orgId });
+  const fileIn = h('input', { type: 'file', accept: '.xlsx', 'aria-label': '選擇收集表 Excel' });
+  const summary = (r) => h('ul', { class: 'pf-small' }, [
+    h('li', `${r.year - 1911} 年：新增 ${r.created || 0} 筆月數值${r.new_version ? `、更新 ${r.new_version} 筆` : ''}${r.duplicate ? `、${r.duplicate} 筆系統已有（只補上佐證連結）` : ''}`),
+    h('li', `附圖 ${r.images} 張存成佐證；設備清冊 ${r.devices} 台`),
+    ...(r.skipped || []).map((t) => h('li', { class: 'pf-err' }, `未匯入：${t}`))]);
+  return page('活動數據收集表', { intro: '院方彙整的 Excel（多個頁籤）。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）、內嵌圖片存成佐證；匯出時以原檔為範本，頁籤、圖片、格式都保留，資料格換成系統裡的最新值。' },
+    can('obs.write') ? card('上傳並匯入', h('div', { class: 'pf-bar' }, fileIn, action('上傳並匯入', async () => {
+      const f = fileIn.files[0]; if (!f) { toast('請先選檔案', 'warn'); return; }
+      const r = await upload('collect-workbooks', { orgId }, f);
+      wbLast = { org: orgId, name: f.name, r }; toast('已匯入'); render();
+    }, 'primary')), wbLast ? h('div', h('p', h('b', wbLast.name)), summary(wbLast.r)) : null) : null,
+    card(`已匯入的收集表（${rows.length}）`, table([
+      { label: '檔案', render: (e) => evidenceLink(e) },
+      { label: '說明', key: 'note' },
+      { label: '大小', render: (e) => `${(e.size / 1048576).toFixed(1)} MB` },
+      { label: '上傳', render: (e) => fmtDate(e.uploaded_at) },
+      { label: '', render: (e) => h('div', { class: 'pf-actions' },
+        btn('線上看', () => showEvidence([e])),
+        can('export.download') || can('view.internal') ? btn('📥 匯出 Excel', () => download('exports/collect-workbook', { orgId, evidenceId: e.id })) : null,
+        can('obs.write') ? action('重新匯入', async () => { const r = await post(`collect-workbooks/${e.id}/import`, { orgId }); wbLast = { org: orgId, name: e.filename, r }; toast('已重新匯入'); render(); }) : null) }],
+    rows, { empty: '還沒有上傳收集表' })));
 }

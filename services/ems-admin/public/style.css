@@ -2010,4 +2010,16 @@ button.mb-cell:hover, button.mb-head:hover, button.mb-env:hover { background: va
 .pf-drawer-page { overflow-x: auto; }
 .pf-drawer-page img { display: block; width: 100%; height: auto; border: 1px solid var(--color-border); background: var(--color-surface); cursor: zoom-in; }
 .pf-drawer-page.zoom img { width: auto; max-width: none; cursor: zoom-out; }
+.pf-drawer-pick { width: 100%; }
+/* Excel 佐證：表格上、頁籤下，跟 Excel 一樣 */
+.pf-xl { margin-bottom: var(--space-lg); }
+.pf-xl-grid { max-height: 60vh; overflow: auto; border: 1px solid var(--color-border); background: var(--color-paper); }
+.pf-xl-grid table { border-collapse: collapse; font-size: var(--text-sm); width: max-content; }
+.pf-xl-grid th, .pf-xl-grid td { border: 1px solid var(--color-border-soft); padding: var(--space-2xs) var(--space-xs); vertical-align: top; max-width: 24rem; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.pf-xl-grid thead th { position: sticky; top: 0; background: var(--color-surface-3); color: var(--color-text-secondary); font-weight: 400; z-index: 1; }
+.pf-xl-grid tbody th { position: sticky; left: 0; background: var(--color-surface-3); color: var(--color-text-secondary); font-weight: 400; }
+.pf-xl-grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.pf-xl-tabs { display: flex; overflow-x: auto; gap: 0; border: 1px solid var(--color-border); border-top: 0; background: var(--color-surface-3); margin-bottom: var(--space-md); }
+.pf-xl-tab { border: 0; border-right: 1px solid var(--color-border); background: transparent; padding: var(--space-xs) var(--space-md); white-space: nowrap; font-size: var(--text-sm); cursor: pointer; color: var(--color-text); }
+.pf-xl-tab[aria-selected="true"] { background: var(--color-paper); color: var(--color-primary-dark); font-weight: 700; box-shadow: inset 0 3px 0 var(--color-primary); }
 .pf-chip-btn { cursor: pointer; border: 0; font: inherit; }
