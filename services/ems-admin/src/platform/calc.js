@@ -395,30 +395,12 @@ const KINDS = {
     const hours = compute(cx, 'act.staff_hours'); const visits = compute(cx, 'act.outpatient'); const inpatient = compute(cx, 'act.inpatient_days');
     if (hours.value === null) return result(cx, def.unit, null, 'missing', { formula: '', inputs: [], notes: ['缺員工工時'] });
     const gwpSet = gwpSetFor(cx);
-    const hospital = cx.settings.septicMethod === 'hospital';
-    const efCode = hospital ? 'septic.ef_person_hour.hospital' : 'septic.ef_person_hour';
+    const efCode = cx.settings.septicMethod === 'hospital' ? 'septic.ef_person_hour.hospital' : 'septic.ef_person_hour';
     const ef = factor(cx, efCode); const gwp = factor(cx, `gwp.${gwpSet}.CH4`);
     if (!ef || !gwp) return result(cx, def.unit, null, 'blocked', { formula: '', inputs: [], notes: [`化糞池係數（${efCode}）或 CH₄ GWP（${gwpSet}）未發布`] });
     const visitH = cx.septic.visitHours ?? 2;
     const personHours = hours.value + (visits.value || 0) * visitH + (inpatient.value || 0) * 24;
     const a = as.find((x) => x.applicability === 'applicable');
-    // 醫院盤查指引（規範表 2-1）：住宿人員（標的屬性 septicUse＝dorm）屬 H-1 寄宿舍，其餘（員工、常駐、門急診、住院）屬 F-1 醫院，分開乘各自係數
-    if (hospital) {
-      const dormFacts = factsFor(cx, { items: ['ACT-STAFF'], metrics: ['staff_hours'] }).filter((f) => f.attrs?.septicUse === 'dorm');
-      const dormH = dormFacts.length ? sumConverted(dormFacts, 'person_h') : 0;
-      const efD = dormH ? factor(cx, 'septic.ef_person_hour.dorm') : null;
-      if (dormH && !efD) return result(cx, def.unit, null, 'blocked', { formula: '', inputs: [], notes: ['化糞池係數（septic.ef_person_hour.dorm，寄宿舍 H-1）未發布'] });
-      const srcs = [makeSource(cx, { assetId: a.id, asset: `${a.name}（醫院 F-1：員工、常駐、門急診、住院）`, itemCode: a.item_code, scope: 1, type: '逸散 (F)', category: '廢水排放源', material: 'septic', ad: personHours - dormH, adUnit: '人時',
-        facts: [], adKind: '自行評估', gases: [{ gas: 'CH4', ef: ef.value, ef0: ef, efUnit: '公噸/人時', gwp }] })];
-      if (dormH) srcs.push(makeSource(cx, { assetId: dormFacts[0].asset_id, asset: `${a.name}（寄宿舍 H-1：${dormFacts[0].asset_name}）`, itemCode: a.item_code, scope: 1, type: '逸散 (F)', category: '廢水排放源', material: 'septic', ad: dormH, adUnit: '人時',
-        facts: [], adKind: '自行評估', gases: [{ gas: 'CH4', ef: efD.value, ef0: efD, efUnit: '公噸/人時', gwp }] }));
-      const r = sourceResult(cx, def, srcs, 'estimated', {
-        formula: `人時 ＝ 員工工時 ＋ 門急診人次 × ${visitH} ＋ 住院人日 × 24；醫院（F-1）與寄宿舍（H-1）人時分開：ROUND(人時,4) × 各自係數(公噸CH₄/人時) 取 4 位 × GWP(${gwpSet}) 取 4 位`,
-        inputs: [{ indicator: 'act.staff_hours', value: hours.value }, { indicator: 'act.outpatient', value: visits.value }, { indicator: 'act.inpatient_days', value: inpatient.value }, { indicator: '寄宿舍人時', value: dormH }],
-        factors: [ef, efD, gwp].filter(Boolean).map(fRef), notes: [] });
-      r.trace.personHours = round(personHours, 2); r.trace.personDays = round(personHours / 24, 2); r.trace.dormHours = round(dormH, 2);
-      return r;
-    }
     const s = makeSource(cx, { assetId: a.id, asset: a.name, itemCode: a.item_code, scope: 1, type: '逸散 (F)', category: '廢水排放源', material: 'septic', ad: personHours, adUnit: '人時',
       facts: [], adKind: '自行評估', gases: [{ gas: 'CH4', ef: ef.value, ef0: ef, efUnit: '公噸/人時', gwp }] });
     const r = sourceResult(cx, def, [s], 'estimated', {
