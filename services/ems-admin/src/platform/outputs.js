@@ -261,7 +261,7 @@ function moenvImport(L, ctx) {
   // 化糞池
   const sep = results?.['ghg.s1.septic'];
   for (const a of ghgAssets.filter((x) => x.item_code === 'WAT-SEPTIC' && x.applicability === 'applicable')) {
-    const ef = factorAt('septic.ef_person_hour', `${year}-07-01`);
+    const ef = (sep?.trace?.factors || []).find((f) => String(f.code).startsWith('septic.')) || factorAt('septic.ef_person_hour', `${year}-07-01`);
     const ph = sep?.trace?.personHours;
     row(a, { no: no('GF', a), equip: equip(a), fuel: MOENV_FUEL.septic, direct: true, type: '逸散', gases: ['CH4'], cat: '一、生活廢水及廢棄污泥(BOD)',
       activity: ph ?? null, unit: '人時', source: '人事工時與醫務統計（員工工時＋門急診停留＋住院人日×24）', tco2e: sep?.value ?? '—',

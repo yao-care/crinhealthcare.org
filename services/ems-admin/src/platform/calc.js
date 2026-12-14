@@ -395,8 +395,9 @@ const KINDS = {
     const hours = compute(cx, 'act.staff_hours'); const visits = compute(cx, 'act.outpatient'); const inpatient = compute(cx, 'act.inpatient_days');
     if (hours.value === null) return result(cx, def.unit, null, 'missing', { formula: '', inputs: [], notes: ['缺員工工時'] });
     const gwpSet = gwpSetFor(cx);
-    const ef = factor(cx, 'septic.ef_person_hour'); const gwp = factor(cx, `gwp.${gwpSet}.CH4`);
-    if (!ef || !gwp) return result(cx, def.unit, null, 'blocked', { formula: '', inputs: [], notes: [`化糞池係數（septic.ef_person_hour）或 CH₄ GWP（${gwpSet}）未發布`] });
+    const efCode = cx.settings.septicMethod === 'hospital' ? 'septic.ef_person_hour.hospital' : 'septic.ef_person_hour';
+    const ef = factor(cx, efCode); const gwp = factor(cx, `gwp.${gwpSet}.CH4`);
+    if (!ef || !gwp) return result(cx, def.unit, null, 'blocked', { formula: '', inputs: [], notes: [`化糞池係數（${efCode}）或 CH₄ GWP（${gwpSet}）未發布`] });
     const visitH = cx.septic.visitHours ?? 2;
     const personHours = hours.value + (visits.value || 0) * visitH + (inpatient.value || 0) * 24;
     const a = as.find((x) => x.applicability === 'applicable');

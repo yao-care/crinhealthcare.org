@@ -180,3 +180,14 @@ test('覆核修正：LPG 以公斤記錄、2019 年以前、無法計算時不�
   const { allSources } = calc;
   assert.equal(allSources({ 'ghg.s1.stationary': { value: null, value_state: 'blocked', trace: { sources: [{ tco2e: 1, gases: [] }] } } }).length, 0);
 });
+
+test('化糞池係數各院自選：選醫院盤查指引（350 L × 160 mg/L ÷ 8 時＝2.1×10⁻⁶）只影響該院', () => {
+  const setP = (data) => { if (q.get('SELECT 1 FROM org_profiles WHERE org_id = ?', org)) q.run('UPDATE org_profiles SET data = ? WHERE org_id = ?', JSON.stringify(data), org); else q.run("INSERT INTO org_profiles (org_id, data, updated_at) VALUES (?, ?, '2026-01-01')", org, JSON.stringify(data)); };
+  const before = q.get('SELECT data FROM org_profiles WHERE org_id = ?', org)?.data || '{}';
+  setP({ ...JSON.parse(before), septicMethod: 'hospital' });
+  const sp = calc.computeAll(ds24, ['ghg.s1.septic']).results['ghg.s1.septic'];
+  // 人時 1,920,000 × 2.1×10⁻⁶ ＝ 4.032 公噸CH₄ × AR5 28
+  assert.equal(sp.trace.sources[0].gases[0].ef, 0.0000021); assert.equal(sp.trace.sources[0].gases[0].t, 4.032); assert.equal(sp.value, 112.896);
+  setP(JSON.parse(before));
+  assert.equal(calc.computeAll(ds24, ['ghg.s1.septic']).results['ghg.s1.septic'].value, 7.56);
+});
