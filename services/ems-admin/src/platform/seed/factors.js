@@ -157,6 +157,10 @@ export function septicFactors() {
     { code: 'septic.ef_person_hour.hospital', version: 1, name: '化糞池 CH₄ 排放係數（醫院盤查指引）', category: 'emission', gas: 'CH4', value: +(0.6 * 0.5 * 350 * 160 / 1e9 / 8).toPrecision(10), unit: 'tCH4/person_hour', valid_from: '1900-01-01',
       source: '環境部《溫室氣體排放量盤查作業指引（醫院適用）》表 2-4 醫院之建築設計規範內容（引內政部建築物污水處理設施設計技術規範，109 年 7 月 10 日）', factor_class: '5國家排放係數',
       note: '每人每日污水量 350 L × BOD 160 mg/L ÷ 10⁹ ＝ 0.000056 公噸BOD/人·日 × 最大甲烷產生量 0.6 × 化糞池 MCF 0.5 ＝ 1.68×10⁻⁵ 公噸CH₄/人·日，÷ 每日 8 小時' },
+    // 同指引、同規範表 2-1 H-1 寄宿舍（寄宿舍、招待所、學校宿舍、養老院）：每人每日污水量 250 L、BOD 160 mg/L
+    { code: 'septic.ef_person_hour.dorm', version: 1, name: '化糞池 CH₄ 排放係數（寄宿舍 H-1）', category: 'emission', gas: 'CH4', value: +(0.6 * 0.5 * 250 * 160 / 1e9 / 8).toPrecision(10), unit: 'tCH4/person_hour', valid_from: '1900-01-01',
+      source: '內政部建築物污水處理設施設計技術規範（109 年 7 月 10 日）表 2-1 H-1 寄宿舍；計算方式同環境部醫院盤查指引表 2-4', factor_class: '5國家排放係數',
+      note: '每人每日污水量 250 L × BOD 160 mg/L ÷ 10⁹ ＝ 0.00004 公噸BOD/人·日 × 0.6 × MCF 0.5 ＝ 1.2×10⁻⁵ 公噸CH₄/人·日，÷ 每日 8 小時（盤查表單「8 小時為 1 人天」）' },
   ];
 }
 

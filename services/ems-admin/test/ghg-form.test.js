@@ -191,3 +191,20 @@ test('化糞池係數各院自選：選醫院盤查指引（350 L × 160 mg/L ÷
   setP(JSON.parse(before));
   assert.equal(calc.computeAll(ds24, ['ghg.s1.septic']).results['ghg.s1.septic'].value, 7.56);
 });
+
+test('醫院盤查指引：宿舍人時（septicUse＝dorm）改用 H-1 係數 1.5×10⁻⁶', () => {
+  const dorm = asset('ACT-STAFF', 'org_activity', '職員宿舍住宿人員', { attrs: { septicUse: 'dorm' } });
+  obs(actAsset('ACT-STAFF'), 'staff_hours', '2023-01-01', '2024-01-01', 1000000);
+  obs(dorm, 'staff_hours', '2023-01-01', '2024-01-01', 480000);
+  const ds23 = D.createDataset(rep, { orgId: org, year: 2023 }).id; approveAll(ds23);
+  const before = q.get('SELECT data FROM org_profiles WHERE org_id = ?', org)?.data || '{}';
+  q.run('UPDATE org_profiles SET data = ? WHERE org_id = ?', JSON.stringify({ ...JSON.parse(before), septicMethod: 'hospital' }), org);
+  const sp = calc.computeAll(ds23, ['ghg.s1.septic']).results['ghg.s1.septic'];
+  const [h, d] = sp.trace.sources;
+  // 醫院 1,000,000 人時 × 2.1×10⁻⁶ ＝ 2.1；宿舍 480,000 × 1.5×10⁻⁶ ＝ 0.72；× GWP 28
+  assert.equal(h.ad, 1000000); assert.equal(h.gases[0].t, 2.1);
+  assert.equal(d.ad, 480000); assert.equal(d.gases[0].ef, 0.0000015); assert.equal(d.gases[0].t, 0.72);
+  assert.equal(sp.value, 78.96);
+  q.run('UPDATE org_profiles SET data = ? WHERE org_id = ?', before, org);
+  assert.equal(calc.computeAll(ds23, ['ghg.s1.septic']).results['ghg.s1.septic'].trace.sources.length, 1);
+});
