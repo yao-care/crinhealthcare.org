@@ -220,7 +220,7 @@ export const ITEMS = [
     asset_types: ['lpg_cylinder', 'lpg_tank', 'supply_contract'], metrics: ['lpg_purchase_kg', 'lpg_consumption_kg', 'lpg_stock_kg', 'lpg_cylinders', 'lpg_cost_twd'],
     source_hints: ['採購單', '鋼瓶交付單'], special_rules: ['採購、領用、庫存分開'], ghg_ref: { scope: 1, iso: '類別一', type: 'stationary_combustion' } }),
   I('GAS-REF', 'gas', 'refrigerant', '冷媒（空調、冰水主機、飲水機、冷藏、乾燥機、公務車）', {
-    asset_types: ['split_ac', 'window_ac', 'chiller', 'water_dispenser', 'refrigerator', 'dryer', 'vehicle_ac'],
+    asset_types: ['split_ac', 'window_ac', 'chiller', 'water_dispenser', 'refrigerator', 'dryer', 'vehicle_ac', 'inhaler'],
     metrics: ['ref_charge_kg', 'ref_recharge_kg', 'ref_recovered_kg'],
     required_data: ['設備位置', '廠牌', '型號', '銘牌照片', '冷媒種類', '充填量', '補充／回收維修單'],
     source_hints: ['設備財產清冊', '維修保養紀錄', '銘牌照片'],
@@ -295,7 +295,7 @@ export const ASSET_TYPES = {
   power_account: '台電電號', billing_point: '計費點', power_meter: '電表', substation: '變電站', pv_system: '太陽能系統',
   generation_meter: '發電計量表', ess: '儲能櫃', chiller: '冰水主機', ahu: '空調箱', data_room: '資訊機房', equipment: '設備',
   gas_account: '瓦斯帳號', gas_meter: '氣表', lpg_cylinder: 'LPG 鋼瓶', lpg_tank: 'LPG 儲槽', split_ac: '分離式冷氣',
-  window_ac: '窗型冷氣', water_dispenser: '飲水機', refrigerator: '冷藏設備', dryer: '乾燥機', vehicle_ac: '公務車冷氣',
+  window_ac: '窗型冷氣', water_dispenser: '飲水機', refrigerator: '冷藏設備', dryer: '乾燥機', vehicle_ac: '公務車冷氣', inhaler: '定量噴霧吸入劑（氣喘藥品 HFA 推進劑）',
   gcb: '氣體斷路器（GCB）', ems: '能源管理系統（EMS）', panel: '分電盤', transformer: '變壓器', capacitor: '進相電容器', cooling_tower: '冷卻水塔', pump: '泵浦', fan: '送排風機',
   lighting: '照明', elevator: '電梯', heat_pump: '熱泵', air_compressor: '空壓機', refrigeration: '冷凍冷藏設備', office_equipment: '事務設備', gas_cylinder: '氣體鋼瓶', gas_supply: '氣體供應', anesthetic: '麻醉氣體', fire_extinguisher: '滅火器', org_activity: '院所營運活動',
 };
