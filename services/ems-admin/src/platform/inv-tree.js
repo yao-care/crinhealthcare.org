@@ -345,9 +345,10 @@ export function assetNode(ctx, id, { year, metric } = {}) {
   // 異動歷程（原「異動登錄」）與最近登錄的數據（原「點位與進度」）
   const history = q.all('SELECT h.change_type, h.before, h.after, h.reason, h.at, h.actor, u.display_name AS actor_name FROM asset_history h LEFT JOIN users u ON u.id = h.actor WHERE h.asset_id = ? ORDER BY h.at DESC LIMIT 30', a.id)
     .map((h) => parseJson(h, ['before', 'after'])).map((h) => ({ ...h, changes: h.change_type === 'create' ? [] : describeChanges(a.asset_type, h.before || {}, h.after || {}) }));
-  const recent = q.all(`SELECT o.id, o.metric_code, m.name AS metric_name, o.period_start, o.period_end, o.raw_value, o.raw_unit, o.value_std, o.std_unit, o.value_state, o.method, o.submitted_at, s.name AS source_name, u.display_name AS who
+  const recent = q.all(`SELECT o.id, o.metric_code, m.name AS metric_name, o.period_start, o.period_end, o.raw_value, o.raw_unit, o.value_std, o.std_unit, o.value_state, o.method, o.submitted_at, o.note, o.source_record_key, s.name AS source_name, u.display_name AS who
     FROM observations o LEFT JOIN metrics m ON m.code = o.metric_code LEFT JOIN data_sources s ON s.id = o.source_id LEFT JOIN users u ON u.id = o.submitted_by
-    WHERE o.asset_id = ? AND o.quality_status <> 'superseded' ORDER BY o.period_end DESC, o.submitted_at DESC LIMIT 24`, a.id);
+    WHERE o.asset_id = ? AND o.quality_status <> 'superseded' AND o.period_end > ? AND o.period_start < ?
+    ORDER BY o.period_end DESC, o.submitted_at DESC LIMIT 200`, a.id, `${y}-01-01`, `${y + 1}-01-01`);
   return {
     history, recent,
     kind: 'asset', asset: { id: a.id, name: a.name, domain: a.domain, assetType: a.asset_type, typeLabel: typeLabel(a), itemCode: a.item_code, itemName: a.item_name,

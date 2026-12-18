@@ -715,12 +715,22 @@
     }).catch((e) => { box.textContent = `用電速覽載入失敗：${e.message}`; });
     return box;
   }
+  // 台電帳單月份比用電期間晚一個月（115 年 7 月份帳單＝6/1～7/1 用電）：備註寫了「○年○月份」就用它，帳單來源鍵則以抄表迄日推
+  function billMonth(o) {
+    const m = /(\d{3})\s*年\s*0?(\d{1,2})\s*月份/.exec(o.note || '');
+    if (m) return `${m[1]} 年 ${m[2]} 月份`;
+    if (!String(o.source_record_key || '').startsWith('bill:') || !o.period_end) return null;
+    const [yy, mo] = o.period_end.slice(0, 7).split('-').map(Number);
+    return `${yy - 1911} 年 ${mo} 月份`;
+  }
   function recentList(d) {
     const box = el('div', {});
     if (!d.recent.length) return box;
-    box.append(el('h3', { class: 'i-h3', text: '最近登錄' }));
+    box.append(el('h3', { class: 'i-h3', text: `${YEAR - 1911} 年（${YEAR}）登錄數據` }));
+    const withBill = d.recent.some((r) => billMonth(r));
     box.append(listTable(d.recent.map((r) => ({ ...r })), [
       { h: '期間', v: (r) => `${r.period_start.slice(0, 7)}${r.period_end && r.period_end.slice(0, 7) !== r.period_start.slice(0, 7) && !(r.period_end.endsWith('-01')) ? ` ～ ${r.period_end}` : ''}` },
+      ...(withBill ? [{ h: '帳單月份', v: (r) => billMonth(r) || '—' }] : []),
       { h: '指標', v: (r) => r.metric_name || r.metric_code },
       { h: '數值', v: (r) => (r.value_state === 'missing' ? '缺漏' : `${fmt(r.raw_value ?? r.value_std, 3)} ${r.raw_unit || r.std_unit || ''}`), num: true },
       { h: '來源', v: (r) => r.source_name || '' },
