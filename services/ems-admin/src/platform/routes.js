@@ -203,6 +203,7 @@ route('POST', '/api/v1/inbox', '收件匣上傳（multipart：一或多個 file�
   return INB.receive(ctx, { orgId: fields.orgId, files: files.filter((f) => f.filename), note: fields.note, batch: fields.batch, confidentiality: fields.confidentiality || 'internal' });
 }, { multipart: true });
 route('GET', '/api/v1/inbox', '收件匣清單（orgId、status＝pending|done|skipped）', (ctx, { query }) => INB.list(ctx, query));
+route('POST', '/api/v1/inbox/:id/processed', '收件匣檔案處理完自動標已整理（result）；不在待整理的不動', (ctx, { params, body }) => INB.markProcessed(ctx, params.id, body.result));
 route('POST', '/api/v1/inbox/:id/status', '收件匣檔案標記整理結果（status、result、kind）', (ctx, { params, body }) => INB.setStatus(ctx, params.id, body));
 route('GET', '/api/v1/evidence', '佐證文件庫', (ctx, { query }) => E.listEvidence(ctx, query));
 route('PATCH', '/api/v1/evidence/:id', '修改佐證的機敏等級或說明', (ctx, { params, body }) => { E.updateEvidenceMeta(ctx, params.id, body); return { ok: true }; });
@@ -242,7 +243,13 @@ route('POST', '/api/v1/collect-workbooks', '上傳活動數據收集表並匯入
   const ev = await E.storeEvidence(ctx, { orgId: fields.orgId, filename: file.filename, data: file.data, kind: CW.WORKBOOK_KIND, confidentiality: 'internal' });
   return { evidenceId: ev.id, ...(await CW.importCollectWorkbook(ctx, { orgId: fields.orgId, evidenceId: ev.id })) };
 }, { multipart: true });
-route('POST', '/api/v1/collect-workbooks/:id/import', '重新匯入已上傳的收集表', (ctx, { params, body }) => CW.importCollectWorkbook(ctx, { orgId: body.orgId, evidenceId: params.id }));
+route('POST', '/api/v1/collect-workbooks/:id/import', '匯入（或重新匯入）收集表：收件匣裡的 Excel 也走這裡', async (ctx, { params, body }) => {
+  const ev = q.get('SELECT kind, org_id FROM evidence_files WHERE id = ?', params.id);
+  if (ev && ev.kind !== CW.WORKBOOK_KIND) E.updateEvidenceMeta(ctx, params.id, { kind: CW.WORKBOOK_KIND });
+  const r = await CW.importCollectWorkbook(ctx, { orgId: body.orgId, evidenceId: params.id });
+  INB.markProcessed(ctx, params.id, `活動數據收集表已匯入（${r.year ? `${r.year - 1911} 年，` : ''}新增 ${r.created || 0} 筆）`);
+  return r;
+});
 route('GET', '/api/v1/exports/collect-workbook', '活動數據收集表 Excel（以院方原檔為範本，所有頁籤保留，資料格換成系統值；不給 evidenceId 時 A、B 拆檔合成一本）：orgId、evidenceId', async (ctx, { query, res }) => {
   const { buffer, filename } = query.evidenceId ? await CW.exportCollectWorkbook(ctx, { orgId: query.orgId, evidenceId: query.evidenceId, year: query.year }) : await CW.exportCollectWorkbookMerged(ctx, { orgId: query.orgId, year: query.year, sheets: query.sheets ? String(query.sheets).split(',') : null, assetIds: query.assetIds ? String(query.assetIds).split(',') : null, mine: query.mine === '1' });
   res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buffer.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'private, no-store' });
@@ -287,7 +294,7 @@ route('POST', '/api/v1/ocr/bill/from-evidence', '對佐證文件庫裡已有的�
   return ocrBill(ev, data, ev.mime, ev.filename);
 });
 route('GET', '/api/v1/ocr/pending', '還沒轉成數據的電費單（佐證文件庫、匯入與辨識、收件匣上傳的都算）：orgId', (ctx, { query }) =>
-  E.listEvidence(ctx, { orgId: query.orgId }).filter((e) => e.kind === '電費單' && !e.obs_count));
+  E.listEvidence(ctx, { orgId: query.orgId }).filter((e) => !e.obs_count && (e.kind === '電費單' || (e.kind === INB.INBOX_KIND && /pdf|image/.test(e.mime || '') && q.get('SELECT inbox_status FROM evidence_files WHERE id = ?', e.id)?.inbox_status === 'pending'))));
 
 route('GET', '/api/v1/exports/elec-usage', '用電量表（依台電電費單）Excel：orgId、year（西元）；右側附帳單內容', async (ctx, { query, res }) => {
   const { buffer, filename } = await EU.elecUsageWorkbook(ctx, { orgId: query.orgId, year: query.year });
@@ -304,7 +311,16 @@ route('POST', '/api/v1/import-jobs', '上傳匯入檔並預檢（multipart：fil
 route('GET', '/api/v1/import-jobs', '匯入紀錄', (ctx, { query }) => I.listImports(ctx, query.orgId));
 route('GET', '/api/v1/import-jobs/:id', '匯入預覽與錯誤清單', (ctx, { params }) => I.getImport(ctx, params.id));
 route('POST', '/api/v1/import-jobs/:id/remap', '修改欄位對應後重新預覽', (ctx, { params, body }) => I.remapImport(ctx, params.id, body.mapping));
-route('POST', '/api/v1/import-jobs/:id/commit', '提交匯入', (ctx, { params, body }) => I.commitImport(ctx, params.id, body));
+route('POST', '/api/v1/import-jobs/:id/commit', '提交匯入', (ctx, { params, body }) => {
+  const r = I.commitImport(ctx, params.id, body);
+  const jb = q.get('SELECT kind, evidence_id FROM import_jobs WHERE id = ?', params.id);
+  if (jb?.evidence_id) INB.markProcessed(ctx, jb.evidence_id, `${{ observations: '觀測值', assets: '標的', ghg_workbook: '歷史碳盤查工作簿' }[jb.kind] || jb.kind}匯入已提交（${params.id}）`);
+  return r;
+});
+route('POST', '/api/v1/import-jobs/from-evidence', '把收件匣／佐證文件庫裡的檔案建成匯入預覽：evidenceId、kind=observations|assets|ghg_workbook、sourceId', async (ctx, { body, req }) => {
+  const { ev, data } = await E.readEvidence(ctx, body.evidenceId, { ip: req.socket?.remoteAddress });
+  return I.uploadImport(ctx, { orgId: ev.org_id, filename: ev.filename, data, kind: body.kind || 'observations', sourceId: body.sourceId || null });
+});
 route('POST', '/api/v1/import-jobs/:id/revert', '整批撤銷', (ctx, { params, body }) => I.revertImport(ctx, params.id, body));
 route('POST', '/api/v1/import-jobs/:id/sign-off', '移轉結果簽收', (ctx, { params }) => { I.signOffImport(ctx, params.id); return { ok: true }; });
 route('GET', '/api/v1/import-templates/:kind', '下載匯入範本（observations.xlsx、assets.xlsx）', (ctx, { params, res }) => {

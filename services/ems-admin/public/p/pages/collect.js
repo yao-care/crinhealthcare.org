@@ -201,19 +201,22 @@ async function imports(_, qy) {
     tabs([T('file', '觀測值匯入'), T('assets', '標的匯入'), T('ocr', '電費單辨識'), T('jobs', '匯入紀錄'), isGlobalAdmin() ? T('integrations', '介接狀態') : null].filter(Boolean), `#/imports?tab=${tab}`), body);
 }
 
+// 檔案一律從資料收件匣上傳；這裡列收件匣裡待整理的 CSV／XLSX，選一個建立匯入預覽
 async function fileTab(orgId, kind) {
   const sources = kind === 'observations' ? await get('data-sources', { orgId }) : [];
-  const f = form([{ key: 'file', label: '檔案（CSV 或 XLSX；第一列為表頭）', type: 'file', required: true, accept: '.csv,.xlsx', wide: true },
-    kind === 'observations' ? { key: 'sourceId', label: '資料來源（不選則用各標的的「人工登錄」來源）', type: 'select', options: sources.map((s) => [s.id, `${s.name}${s.asset_name ? `（${s.asset_name}）` : ''}`]), wide: true } : null].filter(Boolean));
+  const f = form([kind === 'observations' ? { key: 'sourceId', label: '資料來源（不選則用各標的的「人工登錄」來源）', type: 'select', options: sources.map((s) => [s.id, `${s.name}${s.asset_name ? `（${s.asset_name}）` : ''}`]), wide: true } : null].filter(Boolean));
+  const files = (await get('inbox', { orgId, status: 'pending' }).catch(() => [])).filter((e) => /\.(csv|xlsx)$/i.test(e.filename));
   return card(kind === 'assets' ? '批次匯入標的' : '批次匯入觀測值',
-    h('p', h('button', { type: 'button', class: 'pf-link', onclick: () => download(`import-templates/${kind}`) }, '下載匯入範本'), '，填好後上傳。上傳後先看預覽與錯誤清單，確認才寫入；整批可撤銷。'),
+    h('p', h('button', { type: 'button', class: 'pf-link', onclick: () => download(`import-templates/${kind}`) }, '下載匯入範本'), '，填好後上傳到 ', link('#/inbox', '資料收件匣'), '，再回到這裡（或在收件匣按「匯入」）。建立預覽後先看錯誤清單，確認才寫入；整批可撤銷。'),
     kind === 'observations' ? note('迄日請填含當日（例：帳單 9/28～10/27）。累積讀值與庫存的起迄填同一天（讀表日）。缺漏不要填 0，值狀態填「缺漏」或「未知」。') : null,
-    f.el, h('div', { class: 'pf-actions' }, action('上傳並預覽', async () => {
-      const v = f.read(); if (!v) return;
-      const r = await upload('import-jobs', { orgId, kind, sourceId: v.sourceId }, v.file);
-      if (r.duplicateFile) toast('這份檔案先前已上傳過（雜湊相同）；重送不會重複寫入同一筆資料', 'warn');
-      go(`#/imports/${r.id}`);
-    }, 'primary')));
+    kind === 'observations' ? f.el : null,
+    table([{ label: '收件匣裡的檔案（CSV／XLSX）', key: 'filename' }, { label: '說明', render: (e) => e.inbox_note || '—' }, { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
+      { label: '', render: (e) => action('建立預覽', async () => {
+        const v = f.read() || {};
+        const r = await post('import-jobs/from-evidence', { evidenceId: e.id, kind, sourceId: v.sourceId });
+        if (r.duplicateFile) toast('這份檔案先前已建立過匯入；重送不會重複寫入同一筆資料', 'warn');
+        go(`#/imports/${r.id}`);
+      }, 'primary') }], files, { empty: '收件匣裡沒有待整理的 CSV／XLSX；請先到資料收件匣上傳' }));
 }
 
 async function importDetail({ id }) {
@@ -265,35 +268,22 @@ async function jobsTab(orgId) {
 
 // 電費單辨識：可一次選多個檔案（逐檔辨識，25 MB 為單檔上限）；上傳的檔案同時進佐證文件庫。
 // 佐證文件庫、資料收件匣裡已有、還沒轉成數據的電費單也列在這裡，按「辨識」直接處理（兩邊是同一份檔案）。
+// 電費單辨識：檔案一律從資料收件匣上傳（可一次多個）；這裡列還沒轉成數據的電費單與收件匣裡待整理的 PDF／照片，逐份辨識
 async function ocrTab(orgId, evId) {
-  const f = form([{ key: 'file', label: '電費單（可一次選多個；PDF、照片；或 V2 範本 XLSX；每個檔案上限 25 MB）', type: 'file', multiple: true, required: true, accept: '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv', wide: true }]);
   const out = h('div');
-  const MAX = 25 * 1024 * 1024;
-  const show = async (r) => h('div', { class: 'pf-ocr-file' }, h('h3', `📄 ${r.filename || r.evidenceId}${r.duplicate ? '（佐證文件庫已有同一份檔案，直接使用）' : ''}`), await ocrConfirm(orgId, r));
+  const show = async (r) => h('div', { class: 'pf-ocr-file' }, h('h3', `📄 ${r.filename || r.evidenceId}`), await ocrConfirm(orgId, r));
   const runEvidence = async (id) => {
     out.replaceChildren(h('p', { class: 'muted' }, '辨識中…（PDF 約 20 秒）'));
     out.replaceChildren(await show(await post('ocr/bill/from-evidence', { evidenceId: id })));
     out.scrollIntoView({ behavior: 'smooth' });
   };
   const pending = await get('ocr/pending', { orgId }).catch(() => []);
-  const pendingCard = pending.length ? card(`還沒轉成數據的電費單（${pending.length}）`,
-    note('佐證文件庫、資料收件匣或這裡上傳過、但還沒有寫入任何數據的電費單。'),
-    table([{ label: '檔案', key: 'filename' }, { label: '對應標的', render: (e) => e.asset_name || '—' }, { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
-      { label: '', render: (e) => (e.canOpen ? action('辨識', () => runEvidence(e.id)) : chip('無權開啟')) }], pending)) : null;
   if (evId) setTimeout(() => runEvidence(evId).catch((e) => toast(e.message, 'err')), 0);
-  return h('div', card('電費單辨識', note('辨識結果只是提案：每一格都要你確認或修改後才會成為觀測值。掃描影本的辨識率不會是 100%。上傳的檔案會同時存進佐證文件庫。'), f.el,
-    h('div', { class: 'pf-actions' }, action('上傳並辨識', async () => {
-      const v = f.read(); if (!v) return;
-      const results = [];
-      out.replaceChildren();
-      for (const [i, file] of v.file.entries()) {
-        const status = h('p', { class: 'muted' }, `辨識中（${i + 1}／${v.file.length}）：${file.name}…`); out.append(status);
-        if (file.size > MAX) { status.replaceWith(note(`${file.name} 超過 25 MB，未上傳。`, 'warn')); continue; }
-        try { const r = await upload('ocr/bill', { orgId }, file); status.replaceWith(await show(r)); results.push(r); }
-        catch (e) { status.replaceWith(note(`${file.name}：${e.message}`, 'warn')); }
-      }
-      toast(`已處理 ${results.length} 個檔案`);
-    }, 'primary')), out), pendingCard);
+  return h('div', card('電費單辨識', note('辨識結果只是提案：每一格都要你確認或修改後才會成為觀測值。掃描影本的辨識率不會是 100%。'),
+    h('p', '電費單請先上傳到 ', link('#/inbox', '資料收件匣'), '（可一次拖放多個），再在下面按「辨識」。'),
+    table([{ label: '檔案', key: 'filename' }, { label: '來處', render: (e) => (e.kind === '收件匣' ? '資料收件匣' : e.kind || '—') }, { label: '對應標的', render: (e) => e.asset_name || '—' },
+      { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
+      { label: '', render: (e) => (e.canOpen ? action('辨識', () => runEvidence(e.id), 'primary') : chip('無權開啟')) }], pending, { empty: '沒有待辨識的電費單；請先到資料收件匣上傳' })), out);
 }
 
 async function ocrConfirm(orgId, r) {
@@ -319,7 +309,8 @@ async function ocrConfirm(orgId, r) {
           method: 'ocr', ocrConfirmed: true, evidenceIds: [r.evidenceId], sourceRecordKey: `ocr:${r.evidenceId}:${x.c.metric}` });
       }
       // 寫入後把這份電費單歸到該標的（佐證文件庫、院所盤點的標的頁都看得到）
-      await patch(`evidence/${r.evidenceId}`, { assetId: hv.assetId }).catch(() => {});
+      await patch(`evidence/${r.evidenceId}`, { assetId: hv.assetId, kind: '電費單' }).catch(() => {});
+      await post(`inbox/${r.evidenceId}/processed`, { result: `電費單辨識寫入 ${cells.length} 筆（計費期間 ${hv.periodStart} 起）` }).catch(() => {});
       toast('已寫入'); submit.disabled = true;
     }, 'primary');
     return card(`計費期間 ${p.period || '?'}`, head.el, h('div', { class: 'pf-table-wrap' }, h('table', { class: 'pf-table' }, h('thead', h('tr', ['欄位', '值', '單位', '狀態', '頁碼', '核對'].map((t) => h('th', t)))), h('tbody', cells.map((x) => x.row)))),

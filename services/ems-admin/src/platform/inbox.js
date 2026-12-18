@@ -55,3 +55,14 @@ export function setStatus(ctx, id, { status, result, kind }) {
   audit({ actor: ctx.userId, actorName: ctx.name, orgId: ev.org_id, action: 'inbox.status', targetType: 'evidence', targetId: id, before: { inbox_status: ev.inbox_status }, after: patch });
   return { ok: true };
 }
+
+// 從收件匣把檔案處理掉（匯入、辨識寫入、歸到標的）後自動標「已整理」；不在收件匣或已整理過的不動
+export function markProcessed(ctx, evidenceId, result) {
+  const ev = q.get('SELECT id, org_id, inbox_status FROM evidence_files WHERE id = ?', evidenceId);
+  if (!ev || ev.inbox_status !== 'pending') return { ok: true, changed: false };
+  assertCan(ctx, 'obs.write', ev.org_id);
+  const patch = { inbox_status: 'done', inbox_result: String(result || '已整理').slice(0, 500), inbox_done_by: ctx.userId, inbox_done_at: nowIso() };
+  update('evidence_files', ev.id, patch);
+  audit({ actor: ctx.userId, actorName: ctx.name, orgId: ev.org_id, action: 'inbox.status', targetType: 'evidence', targetId: ev.id, before: { inbox_status: 'pending' }, after: patch });
+  return { ok: true, changed: true };
+}

@@ -140,23 +140,8 @@ async function evidence(_, qy) {
   const orgId = needOrg();
   const [rows, assets] = await Promise.all([get('evidence', { orgId, q: qy.q, assetId: qy.assetId }), get('assets', { orgId })]);
   const assetOpts = assets.map((a) => [a.id, `${a.name}（${assetTypeName(a.asset_type)}）`]);
-  const up = form([{ key: 'file', label: '檔案（可一次選多個；PDF、圖片、Excel、CSV、Word；每個檔案上限 25 MB）', type: 'file', multiple: true, required: true, wide: true, accept: '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.ods,.csv,.docx,.txt' },
-    { key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) }, { key: 'kind', label: '種類（電費單、維修單、銘牌照片…）' },
-    { key: 'assetId', label: '對應標的（例：哪一台發電機、哪一個電號）', type: 'select', options: assetOpts }, { key: 'note', label: '說明' }],
-  { confidentiality: 'internal' });
   return page('佐證文件庫', { intro: '原始檔以內容雜湊保存，寫入後不可覆寫；每次下載都會留紀錄。' },
-    can('obs.write') ? card('上傳佐證', up.el, h('div', { class: 'pf-actions' }, action('上傳', async () => {
-      const v = up.read(); if (!v) return;
-      // 一個檔案一次請求：25 MB 是單一檔案的上限，不是整批
-      const MAX = 25 * 1024 * 1024; const res = { ok: 0, dup: 0, big: [], err: [] };
-      for (const f of v.file) {
-        if (f.size > MAX) { res.big.push(f.name); continue; }
-        try { const r = await upload('evidence', { orgId, confidentiality: v.confidentiality, kind: v.kind, assetId: v.assetId, note: v.note }, f); r.duplicate ? res.dup++ : res.ok++; }
-        catch (e) { res.err.push(`${f.name}：${e.message}`); }
-      }
-      const msg = [`已上傳 ${res.ok} 個`, res.dup ? `${res.dup} 個已存在（以雜湊比對，未重複保存）` : null, res.big.length ? `超過 25 MB 未上傳：${res.big.join('、')}` : null, res.err.length ? `失敗：${res.err.join('；')}` : null].filter(Boolean).join('；');
-      toast(msg, res.big.length || res.err.length ? 'err' : undefined); render();
-    }, 'primary'))) : null,
+    can('obs.write') ? card(null, h('p', '要上傳檔案，請到 ', link('#/inbox', '資料收件匣'), '（可一次拖放多個檔案）。上傳後在收件匣辨識電費單、匯入或歸到標的，檔案都會出現在這裡。')) : null,
     card(null, h('div', { class: 'pf-bar' }, searchBox(qy.q || '', (v) => setQuery({ q: v }), '搜尋檔名、種類、說明')),
       table([{ label: '檔案', render: (e) => (e.canOpen ? evidenceLink(e) : h('span', e.filename, ' ', chip('無權開啟'))) },
         { label: '種類', key: 'kind' }, { label: '機敏', render: (e) => chip(...(CONF[e.confidentiality] || [e.confidentiality])) }, { label: '標的', render: (e) => (e.asset_id ? link(`#/assets/${e.asset_id}`, e.asset_name) : '—') },
@@ -207,10 +192,32 @@ async function inbox(_, qy) {
     ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
     ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); send([...e.dataTransfer.files]); } },
   h('b', '把檔案拖到這裡，或點一下選檔案'), h('span', { class: 'muted' }, '可一次選多個：PDF、照片、Excel、Word、PowerPoint、CSV、ZIP；每個檔案上限 25 MB'));
+  // 收件匣是唯一的上傳入口：依檔案類型直接處理（辨識電費單、匯入、歸到標的），處理完自動標「已整理」
+  const isDoc = (e) => /pdf|image/.test(e.mime || '') || /\.(pdf|png|jpe?g|webp)$/i.test(e.filename);
+  const isSheet = (e) => /\.(xlsx|csv)$/i.test(e.filename);
+  let assetsCache = null;
+  const fileTo = async (e) => {
+    assetsCache = assetsCache || await get('assets', { orgId });
+    await formModal('歸到標的', [{ key: 'assetId', label: '對應標的', type: 'select', required: true, options: assetsCache.map((a) => [a.id, `${a.name}（${assetTypeName(a.asset_type)}）`]), wide: true },
+      { key: 'kind', label: '種類（電費單、維修單、銘牌照片…）', required: true }, { key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) },
+      { key: 'note', label: '說明' }], { confidentiality: 'internal' }, async (v) => {
+      await patch(`evidence/${e.id}`, { assetId: v.assetId, kind: v.kind, confidentiality: v.confidentiality, note: v.note || undefined });
+      await post(`inbox/${e.id}/processed`, { result: `歸到「${assetsCache.find((a) => a.id === v.assetId)?.name || v.assetId}」（${v.kind}）` });
+      toast('已歸檔'); render();
+    });
+  };
+  const importAs = (e, kind) => async () => { const r = await post('import-jobs/from-evidence', { evidenceId: e.id, kind }); go(`#/imports/${r.id}`); };
+  const processActions = (e) => [
+    isDoc(e) ? link(`#/imports?tab=ocr&ev=${e.id}`, '辨識電費單') : null,
+    isSheet(e) ? action('匯入觀測值', importAs(e, 'observations')) : null,
+    isSheet(e) ? action('匯入標的', importAs(e, 'assets')) : null,
+    /\.xlsx$/i.test(e.filename) ? action('匯入收集表', async () => { const r = await post(`collect-workbooks/${e.id}/import`, { orgId }); toast(`已匯入收集表：新增 ${r.created || 0} 筆`); window.dispatchEvent(new Event('pf:workbooks-changed')); render(); }) : null,
+    action('歸到標的', () => fileTo(e)),
+  ].filter(Boolean);
   const mark = (e, st) => formModal(st === 'done' ? '標記為已整理' : '標記為不需整理', [{ key: 'result', label: st === 'done' ? '整理結果（匯入了什麼、到哪裡）' : '不需整理的原因', required: true, wide: true, type: 'textarea' },
     ...(st === 'done' ? [{ key: 'kind', label: '佐證種類（選填，例：電費單、盤查報告書）' }] : [])], {}, async (v) => { await post(`inbox/${e.id}/status`, { status: st, ...v }); toast('已更新'); render(); });
   const counts = Object.fromEntries(Object.keys(INB).map((k) => [k, null]));
-  return page('資料收件匣', { intro: '先把資料收進來就好，不用分類、不用填表。檔案原樣保存（同一份不會重複存）；之後再逐一整理進系統，整理完標「已整理」並寫下做了什麼。' },
+  return page('資料收件匣', { intro: '所有檔案都從這裡上傳：先收進來就好，不用分類、不用填表。檔案原樣保存（同一份不會重複存）；之後在下面逐一處理——辨識電費單、匯入觀測值／標的／收集表、或歸到標的，處理完自動標「已整理」。上傳的檔案同時就在佐證文件庫裡。' },
     can('obs.write') ? card('上傳到收件匣', h('div', { class: 'pf-inbox-note' }, h('label', '這批檔案的說明', noteIn)), drop, fileIn, log) : null,
     card(null, tabs([['#/inbox?status=pending', '待整理'], ['#/inbox?status=done', '已整理'], ['#/inbox?status=skipped', '不需整理'], ['#/inbox?status=all', '全部']], `#/inbox?status=${status}`),
       table([{ label: '檔案', render: (e) => evidenceLink(e) },
@@ -219,7 +226,7 @@ async function inbox(_, qy) {
         { label: '大小', num: true, render: (e) => `${Math.max(1, Math.round(e.size / 1024)).toLocaleString('zh-TW')} KB` },
         { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
         { label: '', render: (e) => (!can('obs.write', e.org_id) ? '' : e.inbox_status === 'pending'
-          ? h('span', { class: 'pf-actions-inline' }, action('已整理', () => mark(e, 'done')), action('不需整理', () => mark(e, 'skipped'), 'ghost'))
+          ? h('span', { class: 'pf-actions-inline' }, ...processActions(e), action('已整理', () => mark(e, 'done'), 'ghost'), action('不需整理', () => mark(e, 'skipped'), 'ghost'))
           : action('改回待整理', async () => { await post(`inbox/${e.id}/status`, { status: 'pending' }); toast('已改回待整理'); render(); }, 'ghost')) }],
       rows, { empty: status === 'pending' ? '目前沒有待整理的檔案' : '沒有檔案' })));
 }
@@ -230,7 +237,6 @@ async function workbooks() {
   const orgId = needOrg();
   if (wbLast?.org !== orgId) wbLast = null;
   const rows = await get('collect-workbooks', { orgId });
-  const fileIn = h('input', { type: 'file', accept: '.xlsx', 'aria-label': '選擇收集表 Excel' });
   const summary = (r) => h('ul', { class: 'pf-small' }, [
     h('li', `${r.year - 1911} 年：新增 ${r.created || 0} 筆月數值${r.new_version ? `、更新 ${r.new_version} 筆` : ''}${r.duplicate ? `、${r.duplicate} 筆系統已有（只補上佐證連結）` : ''}`),
     h('li', `附圖 ${r.images} 張存成佐證；設備清冊 ${r.devices} 台`),
@@ -247,11 +253,7 @@ async function workbooks() {
       { label: '', render: (e) => h('div', { class: 'pf-actions' },
         can('obs.write') ? action('重新匯入', async () => { const r = await post(`collect-workbooks/${e.id}/import`, { orgId }); wbLast = { org: orgId, name: e.filename, r }; toast('已重新匯入'); window.dispatchEvent(new Event('pf:workbooks-changed')); render(); }) : null) }],
       rows.slice().sort((x, y) => x.filename.localeCompare(y.filename)), { empty: '還沒有上傳收集表' })),
-    can('obs.write') ? card('上傳並匯入', h('div', { class: 'pf-bar' }, fileIn, action('上傳並匯入', async () => {
-      const f = fileIn.files[0]; if (!f) { toast('請先選檔案', 'warn'); return; }
-      const r = await upload('collect-workbooks', { orgId }, f);
-      wbLast = { org: orgId, name: f.name, r }; toast('已匯入'); window.dispatchEvent(new Event('pf:workbooks-changed')); render();
-    }, 'primary')), wbLast ? h('div', h('p', h('b', wbLast.name)), summary(wbLast.r)) : null) : null);
+    can('obs.write') ? card('上傳收集表', h('p', '收集表 Excel 請上傳到 ', link('#/inbox', '資料收件匣'), '，再按該檔案的「匯入收集表」。'), wbLast ? h('div', h('p', h('b', wbLast.name)), summary(wbLast.r)) : null) : null);
 }
 
 // 收集表單一頁籤（左邊導覽列「活動數據收集表」底下的子項目）：用系統的表格呈現系統裡的資料，不是照搬 Excel 格子
