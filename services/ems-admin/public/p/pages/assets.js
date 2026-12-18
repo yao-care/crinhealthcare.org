@@ -241,15 +241,27 @@ async function overviewTab(d) {
 }
 
 async function dataTab(a) {
-  const obs = await get('observations', { assetId: a.id, includeSuperseded: '0' });
-  return card('觀測值', h('div', { class: 'pf-bar' }, link(`#/observations?assetId=${a.id}`, '完整檢視（含已取代版本）'), h('div', { class: 'grow' }),
+  // 只列上方選定年度（期間與該年重疊）的資料
+  const obs = await get('observations', { assetId: a.id, from: `${state.year}-01-01`, to: `${state.year + 1}-01-01`, limit: 1000 });
+  return card(`觀測值（${state.year} 年度）`, h('div', { class: 'pf-bar' }, link(`#/observations?assetId=${a.id}`, '完整檢視（含已取代版本）'), h('div', { class: 'grow' }),
     can('obs.write', a.org_id) ? btn('登錄數據', () => go(`#/collect/${a.id}`), 'primary') : null), obsTable(obs));
 }
 
+// 台電帳單月份比用電期間晚一個月（115 年 7 月份帳單＝6/1～7/1 用電）：備註寫了「○年○月份」就用它，帳單來源鍵則以抄表迄日推
+export function billMonth(o) {
+  const m = /(\d{3})\s*年\s*0?(\d{1,2})\s*月份/.exec(o.note || '');
+  if (m) return `${m[1]} 年 ${m[2]} 月份`;
+  if (!String(o.source_record_key || '').startsWith('bill:') || !o.period_end) return null;
+  const [y, mo] = o.period_end.slice(0, 7).split('-').map(Number);
+  return `${y - 1911} 年 ${mo} 月份`;
+}
+
 export function obsTable(obs) {
+  const withBill = obs.some((o) => billMonth(o));
   return table([
     { label: '指標', render: (o) => link(`#/observations/${o.id}`, o.metric_name || metricName(o.metric_code)) },
     { label: '期間', render: (o) => fmtPeriod(o.period_start, o.period_end) },
+    withBill ? { label: '帳單月份', render: (o) => billMonth(o) || '—' } : null,
     { label: '原始值', render: (o) => (o.masked ? chip('需權限') : o.raw_value === null ? valueStateChip(o.value_state) : `${o.raw_value} ${o.raw_unit}`) },
     { label: '標準值', num: true, render: (o) => (o.value_std === null ? '—' : `${fmtNum(o.value_std, 4)} ${o.std_unit}`) },
     { label: '值狀態', render: (o) => valueStateChip(o.value_state) },
@@ -259,7 +271,7 @@ export function obsTable(obs) {
     { label: '品質', render: (o) => qualityChip(o.quality_status) },
     { label: '版本', render: (o) => `v${o.version}` },
     { label: '提交', render: (o) => `${o.submitted_by_name || '系統'} ${fmtDate(o.submitted_at)}` },
-  ], obs, { empty: '尚無觀測值' });
+  ].filter(Boolean), obs, { empty: '尚無觀測值' });
 }
 
 function sourcesTab(a, d) {
