@@ -73,10 +73,16 @@ export function scanBuffer(data, socketPath = clamdSocket()) {
   });
 }
 
+// 佐證只能掛在同一院所的標的
+function assertOwnAsset(orgId, assetId) {
+  if (assetId && !q.get('SELECT 1 FROM assets WHERE id = ? AND org_id = ?', assetId, orgId)) throw bad('標的不屬於這個院所');
+}
+
 export async function storeEvidence(ctx, { orgId, filename, data, confidentiality = 'internal', kind, sourceId, assetId, note }, { skipCheck = false } = {}) {
   if (!skipCheck) assertCan(ctx, 'obs.write', orgId);
   const mime = checkFile(filename, data);
   if (!['public', 'internal', 'restricted', 'secret'].includes(confidentiality)) throw bad('機敏等級不正確');
+  assertOwnAsset(orgId, assetId);
   const hash = sha256(data);
   const dup = q.get('SELECT * FROM evidence_files WHERE org_id = ? AND sha256 = ?', orgId, hash);
   if (dup) return { id: dup.id, duplicate: true, sha256: hash };
@@ -135,7 +141,7 @@ export function updateEvidenceMeta(ctx, id, { confidentiality, note, kind, asset
   const patch = {};
   if (confidentiality) { if (!['public', 'internal', 'restricted', 'secret'].includes(confidentiality)) throw bad('機敏等級不正確'); patch.confidentiality = confidentiality; }
   if (note !== undefined) patch.note = note; if (kind !== undefined) patch.kind = kind;
-  if (assetId !== undefined) patch.asset_id = assetId || null; if (sourceId !== undefined) patch.source_id = sourceId || null;
+  if (assetId !== undefined) { assertOwnAsset(ev.org_id, assetId); patch.asset_id = assetId || null; } if (sourceId !== undefined) patch.source_id = sourceId || null;
   update('evidence_files', id, patch);
   audit({ actor: ctx.userId, actorName: ctx.name, orgId: ev.org_id, action: 'evidence.meta', targetType: 'evidence', targetId: id, before: ev, after: patch });
 }

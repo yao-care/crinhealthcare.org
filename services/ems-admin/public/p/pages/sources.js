@@ -138,14 +138,16 @@ async function searchDetail({ id }) {
 const CONF = { public: ['公開', ''], internal: ['內部', 'info'], restricted: ['限閱', 'warn'], secret: ['機密', 'alert'] };
 async function evidence(_, qy) {
   const orgId = needOrg();
-  const rows = await get('evidence', { orgId, q: qy.q, assetId: qy.assetId });
+  const [rows, assets] = await Promise.all([get('evidence', { orgId, q: qy.q, assetId: qy.assetId }), get('assets', { orgId })]);
+  const assetOpts = assets.map((a) => [a.id, `${a.name}（${assetTypeName(a.asset_type)}）`]);
   const up = form([{ key: 'file', label: '檔案（PDF、圖片、Excel、CSV、Word；上限 25 MB）', type: 'file', required: true, wide: true, accept: '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.ods,.csv,.docx,.txt' },
-    { key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) }, { key: 'kind', label: '種類（電費單、維修單、銘牌照片…）' }, { key: 'note', label: '說明' }],
+    { key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) }, { key: 'kind', label: '種類（電費單、維修單、銘牌照片…）' },
+    { key: 'assetId', label: '對應標的（例：哪一台發電機、哪一個電號）', type: 'select', options: assetOpts }, { key: 'note', label: '說明' }],
   { confidentiality: 'internal' });
   return page('佐證文件庫', { intro: '原始檔以內容雜湊保存，寫入後不可覆寫；每次下載都會留紀錄。' },
     can('obs.write') ? card('上傳佐證', up.el, h('div', { class: 'pf-actions' }, action('上傳', async () => {
       const v = up.read(); if (!v) return;
-      const r = await upload('evidence', { orgId, confidentiality: v.confidentiality, kind: v.kind, note: v.note }, v.file);
+      const r = await upload('evidence', { orgId, confidentiality: v.confidentiality, kind: v.kind, assetId: v.assetId, note: v.note }, v.file);
       toast(r.duplicate ? '同一份檔案已存在（以雜湊比對），未重複保存' : '已上傳'); render();
     }, 'primary'))) : null,
     card(null, h('div', { class: 'pf-bar' }, searchBox(qy.q || '', (v) => setQuery({ q: v }), '搜尋檔名、種類、說明')),
@@ -153,8 +155,9 @@ async function evidence(_, qy) {
         { label: '種類', key: 'kind' }, { label: '機敏', render: (e) => chip(...(CONF[e.confidentiality] || [e.confidentiality])) }, { label: '標的', render: (e) => (e.asset_id ? link(`#/assets/${e.asset_id}`, e.asset_name) : '—') },
         { label: '被引用', render: (e) => `${e.obs_count} 筆觀測` }, { label: '大小', render: (e) => `${Math.round(e.size / 1024)} KB` }, { label: '雜湊', render: (e) => h('span', { class: 'pf-mono', title: e.sha256 }, e.sha256.slice(0, 12)) },
         { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
-        { label: '', render: (e) => (can('obs.write', e.org_id) ? action('等級', () => formModal('調整機敏等級', [{ key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) },
-          { key: 'note', label: '說明' }], e, async (v) => { await patch(`evidence/${e.id}`, v); toast('已更新'); render(); })) : '') }], rows, { empty: '沒有佐證' })));
+        { label: '', render: (e) => (can('obs.write', e.org_id) ? action('編輯', () => formModal('調整佐證', [{ key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) },
+          { key: 'kind', label: '種類' }, { key: 'assetId', label: '對應標的', type: 'select', options: assetOpts }, { key: 'note', label: '說明' }],
+          { ...e, assetId: e.asset_id || '' }, async (v) => { await patch(`evidence/${e.id}`, { ...v, assetId: v.assetId || null }); toast('已更新'); render(); })) : '') }], rows, { empty: '沒有佐證' })));
 }
 
 // ── 資料收件匣：一次丟多個檔案進來，只收不解析；之後再整理進系統 ──
