@@ -126,7 +126,7 @@ export function form(fields, values = {}) {
     } else if (f.type === 'checkbox') {
       input = h('input', { type: 'checkbox', name: f.key, checked: !!v, disabled: f.readonly });
     } else {
-      input = h('input', { type: f.type || 'text', name: f.key, placeholder: f.placeholder, readonly: f.readonly, step: f.type === 'number' ? 'any' : undefined, accept: f.accept, inputmode: f.inputmode });
+      input = h('input', { type: f.type || 'text', name: f.key, placeholder: f.placeholder, readonly: f.readonly, step: f.type === 'number' ? 'any' : undefined, accept: f.accept, inputmode: f.inputmode, multiple: f.type === 'file' && f.multiple ? true : undefined });
       if (f.type !== 'file') input.value = v ?? '';
     }
     inputs[f.key] = input;
@@ -139,7 +139,7 @@ export function form(fields, values = {}) {
     for (const f of fields) {
       if (f.type === 'heading') continue;
       const i = inputs[f.key];
-      let v = f.type === 'checkbox' ? i.checked : f.type === 'file' ? i.files[0] : i.value.trim();
+      let v = f.type === 'checkbox' ? i.checked : f.type === 'file' ? (f.multiple ? (i.files.length ? [...i.files] : '') : i.files[0]) : i.value.trim();
       if (f.type === 'number' && v !== '') v = Number(v);
       if (f.type === 'json') { try { v = v ? JSON.parse(v) : null; } catch { toast(`${f.label} 不是有效的 JSON`, 'err'); i.focus(); return null; } }
       if (f.required && (v === '' || v === undefined || v === null)) { toast(`請填「${f.label}」`, 'err'); i.focus(); return null; }

@@ -140,15 +140,22 @@ async function evidence(_, qy) {
   const orgId = needOrg();
   const [rows, assets] = await Promise.all([get('evidence', { orgId, q: qy.q, assetId: qy.assetId }), get('assets', { orgId })]);
   const assetOpts = assets.map((a) => [a.id, `${a.name}（${assetTypeName(a.asset_type)}）`]);
-  const up = form([{ key: 'file', label: '檔案（PDF、圖片、Excel、CSV、Word；上限 25 MB）', type: 'file', required: true, wide: true, accept: '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.ods,.csv,.docx,.txt' },
+  const up = form([{ key: 'file', label: '檔案（可一次選多個；PDF、圖片、Excel、CSV、Word；每個檔案上限 25 MB）', type: 'file', multiple: true, required: true, wide: true, accept: '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.ods,.csv,.docx,.txt' },
     { key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) }, { key: 'kind', label: '種類（電費單、維修單、銘牌照片…）' },
     { key: 'assetId', label: '對應標的（例：哪一台發電機、哪一個電號）', type: 'select', options: assetOpts }, { key: 'note', label: '說明' }],
   { confidentiality: 'internal' });
   return page('佐證文件庫', { intro: '原始檔以內容雜湊保存，寫入後不可覆寫；每次下載都會留紀錄。' },
     can('obs.write') ? card('上傳佐證', up.el, h('div', { class: 'pf-actions' }, action('上傳', async () => {
       const v = up.read(); if (!v) return;
-      const r = await upload('evidence', { orgId, confidentiality: v.confidentiality, kind: v.kind, assetId: v.assetId, note: v.note }, v.file);
-      toast(r.duplicate ? '同一份檔案已存在（以雜湊比對），未重複保存' : '已上傳'); render();
+      // 一個檔案一次請求：25 MB 是單一檔案的上限，不是整批
+      const MAX = 25 * 1024 * 1024; const res = { ok: 0, dup: 0, big: [], err: [] };
+      for (const f of v.file) {
+        if (f.size > MAX) { res.big.push(f.name); continue; }
+        try { const r = await upload('evidence', { orgId, confidentiality: v.confidentiality, kind: v.kind, assetId: v.assetId, note: v.note }, f); r.duplicate ? res.dup++ : res.ok++; }
+        catch (e) { res.err.push(`${f.name}：${e.message}`); }
+      }
+      const msg = [`已上傳 ${res.ok} 個`, res.dup ? `${res.dup} 個已存在（以雜湊比對，未重複保存）` : null, res.big.length ? `超過 25 MB 未上傳：${res.big.join('、')}` : null, res.err.length ? `失敗：${res.err.join('；')}` : null].filter(Boolean).join('；');
+      toast(msg, res.big.length || res.err.length ? 'err' : undefined); render();
     }, 'primary'))) : null,
     card(null, h('div', { class: 'pf-bar' }, searchBox(qy.q || '', (v) => setQuery({ q: v }), '搜尋檔名、種類、說明')),
       table([{ label: '檔案', render: (e) => (e.canOpen ? evidenceLink(e) : h('span', e.filename, ' ', chip('無權開啟'))) },
