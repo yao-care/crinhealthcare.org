@@ -1,5 +1,5 @@
 // 資料蒐集：現場盤點（PRD §7.3，手機友善、斷網暫存）、檔案匯入（映射／預覽／提交／撤銷）、電費單辨識（逐格確認）
-import { state, get, post, patch, upload, isGlobalAdmin, h, route, page, card, table, link, chip, domainChip, valueStateChip, fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, modal, confirmBox,
+import { state, get, post, patch, upload, isGlobalAdmin, h, route, page, inboxTabs, card, table, link, chip, domainChip, valueStateChip, fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, modal, confirmBox,
   toast, can, setQuery, searchBox, select, needOrg, render, note, dl, tabs, metricName, metricOf, assetTypeName, inclEndToExcl, download } from '../core.js';
 import { obsTable } from './assets.js';
 
@@ -197,8 +197,8 @@ async function imports(_, qy) {
   else if (tab === 'jobs') body = await jobsTab(orgId);
   else if (tab === 'integrations') body = await integrationsTab(orgId);
   else body = await fileTab(orgId, tab === 'assets' ? 'assets' : 'observations');
-  return page('匯入與辨識', { intro: '檔案匯入與帳單辨識（辨識結果須逐格確認）。原始檔一律進佐證庫並記雜湊。' },
-    tabs([T('file', '觀測值匯入'), T('assets', '標的匯入'), T('ocr', '電費單辨識'), T('jobs', '匯入紀錄'), isGlobalAdmin() ? T('integrations', '介接狀態') : null].filter(Boolean), `#/imports?tab=${tab}`), body);
+  return page('匯入與辨識', { crumbs: [['#/inbox', '資料收件匣']], intro: '檔案匯入與帳單辨識（辨識結果須逐格確認）。原始檔一律進佐證庫並記雜湊。' },
+    inboxTabs('#/imports'), tabs([T('file', '觀測值匯入'), T('assets', '標的匯入'), T('ocr', '電費單辨識'), T('jobs', '匯入紀錄'), isGlobalAdmin() ? T('integrations', '介接狀態') : null].filter(Boolean), `#/imports?tab=${tab}`), body);
 }
 
 // 檔案一律從資料收件匣上傳；這裡列收件匣裡待整理的 CSV／XLSX，選一個建立匯入預覽

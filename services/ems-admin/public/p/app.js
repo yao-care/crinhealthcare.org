@@ -23,7 +23,7 @@ const NAV = [
   ['📦 盤點', [
     ['#/mine', '我負責的項目', ['custodian']], ['#/inventory', '院所盤點', ['collector', A]],
     ['#/collect', '現場盤點', ['custodian', 'collector', A]], ['#/inbox', '資料收件匣', ['custodian', 'collector', A]],
-    ['#/imports', '匯入與辨識', ['collector', A]], ['#/workbooks', '活動數據收集表', ['collector', 'auditor', A]], ['#/evidence', '佐證文件庫', ['collector', 'auditor', A]], ['#/sources', '資料來源與追查', ['collector', A]]]],
+    ['#/evidence', '佐證文件庫', ['auditor'], 'noInbox'], ['#/workbooks', '活動數據收集表', ['auditor'], 'noInbox'], ['#/sources', '資料來源與追查', ['collector', A]]]],
   ['✅ 審核與定版', [
     ['#/quality/review', '待審核採用值', ['reviewer', A]], ['#/quality/cases', '差異案件', ['reviewer', 'reporter', A]],
     ['#/quality/runs', '檢核規則與結果', ['reporter', A]], ['#/datasets', '資料集與定版', ['reviewer', 'reporter', A]],
@@ -116,7 +116,9 @@ function buildNav() {
   const sys = isGlobalAdmin();
   const show = (need) => need === 'all' || (need === 'sys' ? sys : need.some((r) => (r === 'sys' ? sys : roles.has(r))));
   nav.replaceChildren(...NAV.map(([title, items]) => {
-    const vis = items.filter(([, , need]) => show(need));
+    // 佐證文件庫、收集表已併進「資料收件匣」的分頁；看不到收件匣的稽核角色才單獨列出
+    const inboxOk = show(['custodian', 'collector', A]);
+    const vis = items.filter(([, , need, only]) => show(need) && !(only === 'noInbox' && inboxOk));
     // 系統管理員在「院所設定」與「系統管理」都會看到組織、帳號：只留系統管理那一份
     const list = title === '🏥 院所設定' && sys && !roles.has(A) ? [] : vis;
     if (!list.length) return null;

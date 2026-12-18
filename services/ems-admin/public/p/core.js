@@ -289,6 +289,9 @@ export function rowDetail(label, make) {
     b.textContent = '收合';
   }, 'pf-link');
 }
+// 資料收件匣的分頁列：收件匣、佐證文件庫、匯入與辨識、活動數據收集表統一在左欄「資料收件匣」底下
+export const INBOX_TABS = [['#/inbox', '收件匣'], ['#/evidence', '佐證文件庫'], ['#/imports', '匯入與辨識'], ['#/workbooks', '活動數據收集表']];
+export function inboxTabs(active) { return tabs(INBOX_TABS, active); }
 export function tabs(items, active) {
   return h('nav', { class: 'pf-tabs' }, items.map(([href, label]) => h('a', { href, class: href === active ? 'on' : '' }, label)));
 }

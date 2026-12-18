@@ -1,5 +1,5 @@
 // 資料來源探索與知識庫（PRD §6.2、§11）＋佐證文件庫（M05）
-import { state, get, post, patch, upload, h, route, page, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
+import { state, get, post, patch, upload, h, route, page, inboxTabs, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
   setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink, download, showEvidence } from '../core.js';
 
 export function register() {
@@ -140,7 +140,8 @@ async function evidence(_, qy) {
   const orgId = needOrg();
   const [rows, assets] = await Promise.all([get('evidence', { orgId, q: qy.q, assetId: qy.assetId }), get('assets', { orgId })]);
   const assetOpts = assets.map((a) => [a.id, `${a.name}（${assetTypeName(a.asset_type)}）`]);
-  return page('佐證文件庫', { intro: '原始檔以內容雜湊保存，寫入後不可覆寫；每次下載都會留紀錄。' },
+  return page('佐證文件庫', { crumbs: [['#/inbox', '資料收件匣']], intro: '原始檔以內容雜湊保存，寫入後不可覆寫；每次下載都會留紀錄。' },
+    inboxTabs('#/evidence'),
     can('obs.write') ? card(null, h('p', '要上傳檔案，請到 ', link('#/inbox', '資料收件匣'), '（可一次拖放多個檔案）。上傳後在收件匣辨識電費單、匯入或歸到標的，檔案都會出現在這裡。')) : null,
     card(null, h('div', { class: 'pf-bar' }, searchBox(qy.q || '', (v) => setQuery({ q: v }), '搜尋檔名、種類、說明')),
       table([{ label: '檔案', render: (e) => (e.canOpen ? evidenceLink(e) : h('span', e.filename, ' ', chip('無權開啟'))) },
@@ -218,6 +219,7 @@ async function inbox(_, qy) {
     ...(st === 'done' ? [{ key: 'kind', label: '佐證種類（選填，例：電費單、盤查報告書）' }] : [])], {}, async (v) => { await post(`inbox/${e.id}/status`, { status: st, ...v }); toast('已更新'); render(); });
   const counts = Object.fromEntries(Object.keys(INB).map((k) => [k, null]));
   return page('資料收件匣', { intro: '所有檔案都從這裡上傳：先收進來就好，不用分類、不用填表。檔案原樣保存（同一份不會重複存）；之後在下面逐一處理——辨識電費單、匯入觀測值／標的／收集表、或歸到標的，處理完自動標「已整理」。上傳的檔案同時就在佐證文件庫裡。' },
+    inboxTabs('#/inbox'),
     can('obs.write') ? card('上傳到收件匣', h('div', { class: 'pf-inbox-note' }, h('label', '這批檔案的說明', noteIn)), drop, fileIn, log) : null,
     card(null, tabs([['#/inbox?status=pending', '待整理'], ['#/inbox?status=done', '已整理'], ['#/inbox?status=skipped', '不需整理'], ['#/inbox?status=all', '全部']], `#/inbox?status=${status}`),
       table([{ label: '檔案', render: (e) => evidenceLink(e) },
@@ -243,7 +245,8 @@ async function workbooks() {
     ...(r.skipped || []).map((t) => h('li', { class: 'pf-err' }, `未匯入：${t}`))]);
   // A、B 等拆檔視為同一份收集表：頁籤合併，列在左邊導覽列「活動數據收集表」底下
   const sheets = rows.length ? await get('collect-workbooks/sheets', { orgId }) : [];
-  return page('活動數據收集表', { intro: '院方彙整的 Excel（拆成多個檔也合成一份），各頁籤列在左邊導覽列，點了看內容與附圖。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）、附圖存成佐證；匯出總表的頁籤與欄位跟原檔相同，資料格換成系統裡的最新值，不帶附圖。' },
+  return page('活動數據收集表', { crumbs: [['#/inbox', '資料收件匣']], intro: '院方彙整的 Excel（拆成多個檔也合成一份），各頁籤列在下方，點了看內容與附圖。上傳後逐月數值寫進系統（待檢核，不會直接改動已核定的數字）、附圖存成佐證；匯出總表的頁籤與欄位跟原檔相同，資料格換成系統裡的最新值，不帶附圖。' },
+    inboxTabs('#/workbooks'),
     card(`頁籤（${sheets.length}）`, rows.length && (can('export.download') || can('view.internal')) ? h('div', { class: 'pf-bar' }, btn('📥 匯出總表 xlsx', () => download('exports/collect-workbook', { orgId }), 'primary')) : null, sheets.length ? h('ol', { class: 'pf-xl-index' }, sheets.map((sh, i) => h('li', link(`#/workbooks/${i + 1}`, sh.name), sh.images ? h('span', { class: 'muted pf-small' }, ` 附圖 ${sh.images} 張`) : null)))
       : h('p', { class: 'muted' }, '還沒有上傳收集表')),
     card('原始檔', table([
@@ -328,7 +331,7 @@ async function workbookSheet({ n }) {
   const orgId = needOrg();
   const sheets = await get('collect-workbooks/sheets', { orgId });
   const sh = sheets[Number(n) - 1];
-  if (!sh) return page('活動數據收集表', { crumbs: [['#/workbooks', '活動數據收集表']] }, card('', h('p', { class: 'muted' }, '找不到這個頁籤，可能已重新上傳收集表')));
+  if (!sh) return page('活動數據收集表', { crumbs: [['#/inbox', '資料收件匣'], ['#/workbooks', '活動數據收集表']] }, card('', h('p', { class: 'muted' }, '找不到這個頁籤，可能已重新上傳收集表')));
   const d = await get('collect-workbooks/sheet', { orgId, name: sh.name });
   const head = card(null, h('p', d.title), d.sourceLine ? h('p', { class: 'pf-small muted' }, d.sourceLine) : null,
     h('p', { class: 'pf-small muted' }, '院方原檔：', evidenceLink({ id: d.file.id, filename: d.file.filename })));
@@ -345,6 +348,6 @@ async function workbookSheet({ n }) {
         d.fields.length ? h('ul', d.fields.map((f) => h('li', f))) : null,
         d.assets.length ? h('div', h('p', '系統裡對應的標的：'), h('ul', d.assets.map((a) => h('li', link(`#/assets/${a.id}`, a.name), ' ', h('span', { class: 'muted pf-small' }, ownerTxt(a))))))
           : h('p', { class: 'muted pf-small' }, '系統裡還沒有對應的標的。'))];
-  return page(sh.name, { crumbs: [['#/workbooks', '活動數據收集表']], intro: d.intro || undefined,
+  return page(sh.name, { crumbs: [['#/inbox', '資料收件匣'], ['#/workbooks', '活動數據收集表']], intro: d.intro || undefined,
     actions: can('export.download') || can('view.internal') ? [btn('📥 下載這個頁籤 xlsx', () => download('exports/collect-workbook', { orgId, sheets: sh.name }))] : [] }, head, ...body);
 }
