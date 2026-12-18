@@ -1,5 +1,5 @@
 // 資料來源探索與知識庫（PRD §6.2、§11）＋佐證文件庫（M05）
-import { state, get, post, patch, upload, h, route, page, inboxTabs, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
+import { state, get, post, patch, upload, isGlobalAdmin, h, route, page, inboxTabs, card, table, link, chip, domainChip, ownerChip, fmtTime, fmtDate, action, btn, go, form, formModal, toast, can,
   setQuery, searchBox, select, needOrg, render, note, dl, tabs, userOptions, assetTypeName, evidenceLink, download, showEvidence } from '../core.js';
 
 export function register() {
@@ -148,7 +148,7 @@ async function evidence(_, qy) {
         { label: '種類', key: 'kind' }, { label: '機敏', render: (e) => chip(...(CONF[e.confidentiality] || [e.confidentiality])) }, { label: '標的', render: (e) => (e.asset_id ? link(`#/assets/${e.asset_id}`, e.asset_name) : '—') },
         { label: '被引用', render: (e) => `${e.obs_count} 筆觀測` }, { label: '大小', render: (e) => `${Math.round(e.size / 1024)} KB` }, { label: '雜湊', render: (e) => h('span', { class: 'pf-mono', title: e.sha256 }, e.sha256.slice(0, 12)) },
         { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
-        { label: '', render: (e) => (can('obs.write', e.org_id) && e.canOpen && /pdf|image/.test(e.mime || '') && !e.obs_count && (!e.kind || /電費|收件匣/.test(e.kind)) ? link(`#/imports?tab=ocr&ev=${e.id}`, '辨識') : '') },
+        { label: '', render: (e) => (isGlobalAdmin() && can('obs.write', e.org_id) && e.canOpen && /pdf|image/.test(e.mime || '') && !e.obs_count && (!e.kind || /電費|收件匣/.test(e.kind)) ? link(`#/imports?tab=ocr&ev=${e.id}`, '辨識') : '') },
         { label: '', render: (e) => (can('obs.write', e.org_id) ? action('編輯', () => formModal('調整佐證', [{ key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) },
           { key: 'kind', label: '種類' }, { key: 'assetId', label: '對應標的', type: 'select', options: assetOpts }, { key: 'note', label: '說明' }],
           { ...e, assetId: e.asset_id || '' }, async (v) => { await patch(`evidence/${e.id}`, { ...v, assetId: v.assetId || null }); toast('已更新'); render(); })) : '') }], rows, { empty: '沒有佐證' })));
@@ -218,19 +218,22 @@ async function inbox(_, qy) {
   const mark = (e, st) => formModal(st === 'done' ? '標記為已整理' : '標記為不需整理', [{ key: 'result', label: st === 'done' ? '整理結果（匯入了什麼、到哪裡）' : '不需整理的原因', required: true, wide: true, type: 'textarea' },
     ...(st === 'done' ? [{ key: 'kind', label: '佐證種類（選填，例：電費單、盤查報告書）' }] : [])], {}, async (v) => { await post(`inbox/${e.id}/status`, { status: st, ...v }); toast('已更新'); render(); });
   const counts = Object.fromEntries(Object.keys(INB).map((k) => [k, null]));
-  return page('資料收件匣', { intro: '所有檔案都從這裡上傳：先收進來就好，不用分類、不用填表。檔案原樣保存（同一份不會重複存）；之後在下面逐一處理——辨識電費單、匯入觀測值／標的／收集表、或歸到標的，處理完自動標「已整理」。上傳的檔案同時就在佐證文件庫裡。' },
+  // 院方只管上傳；整理歸檔由平台做（辨識內容、轉成數據、掛到對應標的）。手動處理選單只給平台管理員
+  const staff = isGlobalAdmin();
+  const menu = (e) => h('details', { class: 'pf-menu' }, h('summary', '處理 ▾'), h('div', { class: 'pf-menu-list' },
+    ...processActions(e), action('已整理', () => mark(e, 'done'), 'ghost'), action('不需整理', () => mark(e, 'skipped'), 'ghost')));
+  return page('資料收件匣', { intro: '所有檔案都從這裡上傳，不用分類、不用填表，一次可以拖放很多個。上傳後由平台整理歸檔：電費單、水費單、油單會轉成每月數據，設備照片、申報書會掛到對應的設備或項目。整理完狀態會變成「已整理」，並寫明放到哪裡；需要院方確認的會在「整理結果」說明。上傳的檔案同時就在佐證文件庫裡。' },
     inboxTabs('#/inbox'),
     can('obs.write') ? card('上傳到收件匣', h('div', { class: 'pf-inbox-note' }, h('label', '這批檔案的說明', noteIn)), drop, fileIn, log) : null,
-    card(null, tabs([['#/inbox?status=pending', '待整理'], ['#/inbox?status=done', '已整理'], ['#/inbox?status=skipped', '不需整理'], ['#/inbox?status=all', '全部']], `#/inbox?status=${status}`),
+    card(null, tabs([['#/inbox?status=pending', staff ? '待整理' : '整理中'], ['#/inbox?status=done', '已整理'], ['#/inbox?status=skipped', '不需整理'], ['#/inbox?status=all', '全部']], `#/inbox?status=${status}`),
       table([{ label: '檔案', render: (e) => evidenceLink(e) },
-        { label: '說明', render: (e) => e.inbox_note || '—' }, { label: '狀態', render: (e) => chip(...(INB[e.inbox_status] || [e.inbox_status, ''])) },
+        { label: '說明', render: (e) => e.inbox_note || '—' }, { label: '狀態', render: (e) => (!staff && e.inbox_status === 'pending' ? chip('整理中', 'todo') : chip(...(INB[e.inbox_status] || [e.inbox_status, '']))) },
         { label: '整理結果', render: (e) => (e.inbox_result ? h('span', { title: `${e.done_by_name || ''} ${fmtDate(e.inbox_done_at)}` }, e.inbox_result) : '—') },
         { label: '大小', num: true, render: (e) => `${Math.max(1, Math.round(e.size / 1024)).toLocaleString('zh-TW')} KB` },
         { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
-        { label: '', render: (e) => (!can('obs.write', e.org_id) ? '' : e.inbox_status === 'pending'
-          ? h('span', { class: 'pf-actions-inline' }, ...processActions(e), action('已整理', () => mark(e, 'done'), 'ghost'), action('不需整理', () => mark(e, 'skipped'), 'ghost'))
-          : action('改回待整理', async () => { await post(`inbox/${e.id}/status`, { status: 'pending' }); toast('已改回待整理'); render(); }, 'ghost')) }],
-      rows, { empty: status === 'pending' ? '目前沒有待整理的檔案' : '沒有檔案' })));
+        staff ? { label: '', render: (e) => (!can('obs.write', e.org_id) ? '' : e.inbox_status === 'pending' ? menu(e)
+          : action('改回待整理', async () => { await post(`inbox/${e.id}/status`, { status: 'pending' }); toast('已改回待整理'); render(); }, 'ghost')) } : null].filter(Boolean),
+      rows, { empty: status === 'pending' ? (staff ? '目前沒有待整理的檔案' : '目前沒有整理中的檔案') : '沒有檔案' })));
 }
 
 // ── 活動數據收集表：院方彙整的多頁籤 Excel（用電量、用水量、柴油、公務車、冷媒、滅火器…）──

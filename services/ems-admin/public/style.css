@@ -1987,6 +1987,13 @@ button.mb-cell:hover, button.mb-head:hover, button.mb-env:hover { background: va
 .pf-inbox-log li { padding: var(--space-2xs) 0; border-bottom: 1px solid var(--color-border-soft); overflow-wrap: anywhere; }
 .pf-inbox-log li.err { color: var(--color-alert-dark); }
 .pf-actions-inline { display: inline-flex; flex-wrap: wrap; gap: var(--space-xs); }
+/* 表格列的「處理 ▾」選單：按鈕收在一起，不把欄位擠成直排 */
+.pf-menu { position: relative; white-space: nowrap; }
+.pf-menu > summary { cursor: pointer; list-style: none; padding: var(--space-2xs) var(--space-md); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-paper); }
+.pf-menu > summary::-webkit-details-marker { display: none; }
+.pf-menu[open] > summary { background: var(--color-primary-pale); }
+.pf-menu-list { position: absolute; right: 0; z-index: 20; display: flex; flex-direction: column; gap: var(--space-xs); min-width: 12rem; margin-top: var(--space-2xs); padding: var(--space-sm); background: var(--color-paper); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
+.pf-menu-list > * { text-align: left; white-space: nowrap; }
 
 /* ── 嵌在平台 /p/ 的 iframe 裡（app.js 的 EMBED）：帳號、登出、前往平台由平台外框負責 ── */
 .embed .topbar .who, .embed #logoutBtn, .embed #toPlatform, .embed #stagesBar { display: none; }
