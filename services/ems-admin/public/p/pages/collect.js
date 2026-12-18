@@ -1,5 +1,5 @@
 // 資料蒐集：現場盤點（PRD §7.3，手機友善、斷網暫存）、檔案匯入（映射／預覽／提交／撤銷）、電費單辨識（逐格確認）
-import { state, get, post, upload, isGlobalAdmin, h, route, page, card, table, link, chip, domainChip, valueStateChip, fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, modal, confirmBox,
+import { state, get, post, patch, upload, isGlobalAdmin, h, route, page, card, table, link, chip, domainChip, valueStateChip, fmtNum, fmtPeriod, fmtTime, fmtDate, action, btn, go, form, modal, confirmBox,
   toast, can, setQuery, searchBox, select, needOrg, render, note, dl, tabs, metricName, metricOf, assetTypeName, inclEndToExcl, download } from '../core.js';
 import { obsTable } from './assets.js';
 
@@ -193,7 +193,7 @@ async function imports(_, qy) {
   const tab = qy.tab || (qy.kind === 'assets' ? 'assets' : 'file');
   const T = (k, l) => [`#/imports?tab=${k}`, l];
   let body;
-  if (tab === 'ocr') body = ocrTab(orgId);
+  if (tab === 'ocr') body = await ocrTab(orgId, qy.ev);
   else if (tab === 'jobs') body = await jobsTab(orgId);
   else if (tab === 'integrations') body = await integrationsTab(orgId);
   else body = await fileTab(orgId, tab === 'assets' ? 'assets' : 'observations');
@@ -263,16 +263,37 @@ async function jobsTab(orgId) {
     { label: '簽收', render: (j) => (j.signed_off_at ? chip('已簽收', 'ok') : '—') }], rows, { empty: '沒有匯入紀錄' }));
 }
 
-function ocrTab(orgId) {
-  const f = form([{ key: 'file', label: '電費單（PDF、照片；或 V2 範本 XLSX）', type: 'file', required: true, accept: '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv', wide: true }]);
+// 電費單辨識：可一次選多個檔案（逐檔辨識，25 MB 為單檔上限）；上傳的檔案同時進佐證文件庫。
+// 佐證文件庫、資料收件匣裡已有、還沒轉成數據的電費單也列在這裡，按「辨識」直接處理（兩邊是同一份檔案）。
+async function ocrTab(orgId, evId) {
+  const f = form([{ key: 'file', label: '電費單（可一次選多個；PDF、照片；或 V2 範本 XLSX；每個檔案上限 25 MB）', type: 'file', multiple: true, required: true, accept: '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv', wide: true }]);
   const out = h('div');
-  return card('電費單辨識', note('辨識結果只是提案：每一格都要你確認或修改後才會成為觀測值。掃描影本的辨識率不會是 100%。'), f.el,
+  const MAX = 25 * 1024 * 1024;
+  const show = async (r) => h('div', { class: 'pf-ocr-file' }, h('h3', `📄 ${r.filename || r.evidenceId}${r.duplicate ? '（佐證文件庫已有同一份檔案，直接使用）' : ''}`), await ocrConfirm(orgId, r));
+  const runEvidence = async (id) => {
+    out.replaceChildren(h('p', { class: 'muted' }, '辨識中…（PDF 約 20 秒）'));
+    out.replaceChildren(await show(await post('ocr/bill/from-evidence', { evidenceId: id })));
+    out.scrollIntoView({ behavior: 'smooth' });
+  };
+  const pending = await get('ocr/pending', { orgId }).catch(() => []);
+  const pendingCard = pending.length ? card(`還沒轉成數據的電費單（${pending.length}）`,
+    note('佐證文件庫、資料收件匣或這裡上傳過、但還沒有寫入任何數據的電費單。'),
+    table([{ label: '檔案', key: 'filename' }, { label: '對應標的', render: (e) => e.asset_name || '—' }, { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
+      { label: '', render: (e) => (e.canOpen ? action('辨識', () => runEvidence(e.id)) : chip('無權開啟')) }], pending)) : null;
+  if (evId) setTimeout(() => runEvidence(evId).catch((e) => toast(e.message, 'err')), 0);
+  return h('div', card('電費單辨識', note('辨識結果只是提案：每一格都要你確認或修改後才會成為觀測值。掃描影本的辨識率不會是 100%。上傳的檔案會同時存進佐證文件庫。'), f.el,
     h('div', { class: 'pf-actions' }, action('上傳並辨識', async () => {
       const v = f.read(); if (!v) return;
-      out.replaceChildren(h('p', { class: 'muted' }, '辨識中…（PDF 約 20 秒）'));
-      const r = await upload('ocr/bill', { orgId }, v.file);
-      out.replaceChildren(await ocrConfirm(orgId, r));
-    }, 'primary')), out);
+      const results = [];
+      out.replaceChildren();
+      for (const [i, file] of v.file.entries()) {
+        const status = h('p', { class: 'muted' }, `辨識中（${i + 1}／${v.file.length}）：${file.name}…`); out.append(status);
+        if (file.size > MAX) { status.replaceWith(note(`${file.name} 超過 25 MB，未上傳。`, 'warn')); continue; }
+        try { const r = await upload('ocr/bill', { orgId }, file); status.replaceWith(await show(r)); results.push(r); }
+        catch (e) { status.replaceWith(note(`${file.name}：${e.message}`, 'warn')); }
+      }
+      toast(`已處理 ${results.length} 個檔案`);
+    }, 'primary')), out), pendingCard);
 }
 
 async function ocrConfirm(orgId, r) {
@@ -297,6 +318,8 @@ async function ocrConfirm(orgId, r) {
         await post('observations', { assetId: hv.assetId, metricCode: x.c.metric, periodStart: hv.periodStart, periodEnd: stock ? hv.periodStart : inclEndToExcl(hv.periodEndIncl), rawValue: x.input.value, rawUnit: x.c.unit,
           method: 'ocr', ocrConfirmed: true, evidenceIds: [r.evidenceId], sourceRecordKey: `ocr:${r.evidenceId}:${x.c.metric}` });
       }
+      // 寫入後把這份電費單歸到該標的（佐證文件庫、院所盤點的標的頁都看得到）
+      await patch(`evidence/${r.evidenceId}`, { assetId: hv.assetId }).catch(() => {});
       toast('已寫入'); submit.disabled = true;
     }, 'primary');
     return card(`計費期間 ${p.period || '?'}`, head.el, h('div', { class: 'pf-table-wrap' }, h('table', { class: 'pf-table' }, h('thead', h('tr', ['欄位', '值', '單位', '狀態', '頁碼', '核對'].map((t) => h('th', t)))), h('tbody', cells.map((x) => x.row)))),

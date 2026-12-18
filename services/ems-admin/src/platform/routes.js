@@ -260,22 +260,34 @@ route('POST', '/api/v1/observations/batch', '批次觀測（冪等：同 sourceR
 });
 route('GET', '/api/v1/observations/:id', '觀測值詳細：版本、分攤／差分、佐證、檢核、採用', (ctx, { params }) => O.observationDetail(ctx, params.id));
 route('POST', '/api/v1/observations/:id/correct', '修正（建立新版本，原值保留）', (ctx, { params, body }) => O.correctObservation(ctx, params.id, body));
-route('POST', '/api/v1/ocr/bill', '電費單辨識（結果只是提案，須逐格確認後才寫入）', async (ctx, { req }) => {
-  const { fields, file } = await multipart(req);
-  if (!file) throw bad('沒有檔案');
-  assertCan(ctx, 'obs.write', fields.orgId);
-  const ev = await E.storeEvidence(ctx, { orgId: fields.orgId, filename: file.filename, data: file.data, kind: '電費單', confidentiality: 'restricted', assetId: fields.assetId || null });
-  const cls = classify(file.contentType, file.filename);
+// 電費單辨識：上傳的新檔、或佐證文件庫裡已有的檔案（同一份檔案只存一次，兩邊連動）
+async function ocrBill(ev, data, mime, filename) {
+  const cls = classify(mime, filename);
   if (!cls) throw bad('不支援的檔案類型');
   const { extractFile } = await import('../extract.js');
   try {
-    const r = await extractFile('bills', { id: ev.id, kind: cls.kind, displayName: file.filename, mime: file.contentType }, file.data);
+    const r = await extractFile('bills', { id: ev.id, kind: cls.kind, displayName: filename, mime }, data);
     const MAP = { useTotal: ['elec_purchased_kwh', 'kWh'], feeTotal: ['elec_cost_twd', 'TWD'], maxDemand: ['elec_peak_demand_kw', 'kW'], contractCapacity: ['elec_contract_kw', 'kW'] };
     const proposals = r.rows.map((row) => ({ period: row.values.period, meterNo: row.values.meterNo,
       values: Object.entries(MAP).filter(([k]) => row.values[k] !== undefined).map(([k, [metric, unit]]) => ({ field: k, metric, unit, value: row.values[k], state: row.meta[k]?.state, page: row.meta[k]?.source?.page })) }));
-    return { evidenceId: ev.id, proposals, notes: r.notes, confirmRequired: true };
-  } catch (e) { return { evidenceId: ev.id, proposals: [], notes: e.message, disabled: e.code === 'extract_disabled', confirmRequired: true }; }
+    return { evidenceId: ev.id, filename, proposals, notes: r.notes, confirmRequired: true };
+  } catch (e) { return { evidenceId: ev.id, filename, proposals: [], notes: e.message, disabled: e.code === 'extract_disabled', confirmRequired: true }; }
+}
+route('POST', '/api/v1/ocr/bill', '電費單辨識（結果只是提案，須逐格確認後才寫入）：上傳一個檔案，檔案同時進佐證文件庫', async (ctx, { req }) => {
+  const { fields, file } = await multipart(req);
+  if (!file) throw bad('沒有檔案');
+  assertCan(ctx, 'obs.write', fields.orgId);
+  if (!classify(file.contentType, file.filename)) throw bad('不支援的檔案類型');
+  const ev = await E.storeEvidence(ctx, { orgId: fields.orgId, filename: file.filename, data: file.data, kind: '電費單', confidentiality: 'restricted', assetId: fields.assetId || null });
+  return { ...(await ocrBill(ev, file.data, file.contentType, file.filename)), duplicate: !!ev.duplicate };
 }, { multipart: true });
+route('POST', '/api/v1/ocr/bill/from-evidence', '對佐證文件庫裡已有的檔案做電費單辨識：evidenceId', async (ctx, { body, req }) => {
+  const { ev, data } = await E.readEvidence(ctx, body.evidenceId, { ip: req.socket?.remoteAddress });
+  assertCan(ctx, 'obs.write', ev.org_id);
+  return ocrBill(ev, data, ev.mime, ev.filename);
+});
+route('GET', '/api/v1/ocr/pending', '還沒轉成數據的電費單（佐證文件庫、匯入與辨識、收件匣上傳的都算）：orgId', (ctx, { query }) =>
+  E.listEvidence(ctx, { orgId: query.orgId }).filter((e) => e.kind === '電費單' && !e.obs_count));
 
 route('GET', '/api/v1/exports/elec-usage', '用電量表（依台電電費單）Excel：orgId、year（西元）；右側附帳單內容', async (ctx, { query, res }) => {
   const { buffer, filename } = await EU.elecUsageWorkbook(ctx, { orgId: query.orgId, year: query.year });

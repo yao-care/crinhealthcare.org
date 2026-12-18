@@ -162,6 +162,7 @@ async function evidence(_, qy) {
         { label: '種類', key: 'kind' }, { label: '機敏', render: (e) => chip(...(CONF[e.confidentiality] || [e.confidentiality])) }, { label: '標的', render: (e) => (e.asset_id ? link(`#/assets/${e.asset_id}`, e.asset_name) : '—') },
         { label: '被引用', render: (e) => `${e.obs_count} 筆觀測` }, { label: '大小', render: (e) => `${Math.round(e.size / 1024)} KB` }, { label: '雜湊', render: (e) => h('span', { class: 'pf-mono', title: e.sha256 }, e.sha256.slice(0, 12)) },
         { label: '上傳', render: (e) => `${e.uploaded_by_name || ''} ${fmtDate(e.uploaded_at)}` },
+        { label: '', render: (e) => (can('obs.write', e.org_id) && e.canOpen && /pdf|image/.test(e.mime || '') && !e.obs_count && (!e.kind || /電費|收件匣/.test(e.kind)) ? link(`#/imports?tab=ocr&ev=${e.id}`, '辨識') : '') },
         { label: '', render: (e) => (can('obs.write', e.org_id) ? action('編輯', () => formModal('調整佐證', [{ key: 'confidentiality', label: '機敏等級', type: 'select', required: true, options: Object.entries(CONF).map(([k, [l]]) => [k, l]) },
           { key: 'kind', label: '種類' }, { key: 'assetId', label: '對應標的', type: 'select', options: assetOpts }, { key: 'note', label: '說明' }],
           { ...e, assetId: e.asset_id || '' }, async (v) => { await patch(`evidence/${e.id}`, { ...v, assetId: v.assetId || null }); toast('已更新'); render(); })) : '') }], rows, { empty: '沒有佐證' })));
