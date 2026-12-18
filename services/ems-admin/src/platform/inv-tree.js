@@ -16,6 +16,7 @@ import { DEFAULT_FUEL } from './calc.js';
 import { comparison } from './observations.js';
 import { PROFILE_FIELDS } from './profile.js';
 import { tabsTree } from './ghg-sheets.js';
+import { canOpen } from './evidence.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
 // 結束關係時 valid_to 記當天（assets.unlinkAssets 同規則），當天起就不算
@@ -349,8 +350,19 @@ export function assetNode(ctx, id, { year, metric } = {}) {
     FROM observations o LEFT JOIN metrics m ON m.code = o.metric_code LEFT JOIN data_sources s ON s.id = o.source_id LEFT JOIN users u ON u.id = o.submitted_by
     WHERE o.asset_id = ? AND o.quality_status <> 'superseded' AND o.period_end > ? AND o.period_start < ?
     ORDER BY o.period_end DESC, o.submitted_at DESC LIMIT 200`, a.id, `${y}-01-01`, `${y + 1}-01-01`);
+  // 佐證：這一年度觀測值引用的檔案，加上掛在這個標的、沒被任何數據引用的檔案（銘牌照片這類，不分年度）（佐證文件庫、匯入與辨識進來的都在這裡）
+  const EV = `SELECT e.id, e.filename, e.mime, e.kind, e.note, e.confidentiality, e.uploaded_at, e.org_id, e.asset_id, u.display_name AS uploaded_by_name,
+      (SELECT COUNT(*) FROM observation_evidence oe WHERE oe.evidence_id = e.id) AS obs_count FROM evidence_files e LEFT JOIN users u ON u.id = e.uploaded_by`;
+  const evidence = q.all(`${EV} WHERE (e.asset_id = ? AND NOT EXISTS (SELECT 1 FROM observation_evidence x WHERE x.evidence_id = e.id)) OR e.id IN (SELECT oe.evidence_id FROM observation_evidence oe JOIN observations o ON o.id = oe.observation_id
+      WHERE o.asset_id = ? AND o.quality_status <> 'superseded' AND o.period_end > ? AND o.period_start < ?) ORDER BY e.uploaded_at DESC LIMIT 300`, a.id, a.id, `${y}-01-01`, `${y + 1}-01-01`)
+    .map((e) => ({ ...e, direct: e.asset_id === a.id, canOpen: canOpen(ctx, e) }));
+  // 電號：同院所還沒對應任何標的、也沒被觀測值引用的電費單（例如辨識失敗的上傳），可在這裡歸到本電號
+  const unfiled = a.asset_type === 'power_account'
+    ? q.all(`${EV} WHERE e.org_id = ? AND e.asset_id IS NULL AND e.kind = '電費單' AND NOT EXISTS (SELECT 1 FROM observation_evidence oe WHERE oe.evidence_id = e.id) ORDER BY e.uploaded_at DESC LIMIT 50`, a.org_id)
+      .map((e) => ({ ...e, canOpen: canOpen(ctx, e) }))
+    : [];
   return {
-    history, recent,
+    history, recent, evidence, unfiled,
     kind: 'asset', asset: { id: a.id, name: a.name, domain: a.domain, assetType: a.asset_type, typeLabel: typeLabel(a), itemCode: a.item_code, itemName: a.item_name,
       externalKey: a.external_key_sensitive ? null : a.external_key, multiplier: a.meter_multiplier, location: a.location || null, attrs: a.attrs, status: a.status, workStatus: a.work_status, parentId: a.parent_asset_id },
     path, children, links, located, serves, sources, metrics: metricRows(metricCodes), mainMetric, year: y, compare, balance,

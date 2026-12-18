@@ -104,7 +104,7 @@ export async function storeEvidence(ctx, { orgId, filename, data, confidentialit
 }
 
 // 機敏等級對權限：public/internal → view.evidence；restricted → 再加 view.sensitive；secret → 只有稽核與核准者
-function canOpen(ctx, ev) {
+export function canOpen(ctx, ev) {
   if (!can(ctx, 'view.evidence', ev.org_id)) return false;
   if (ev.confidentiality === 'restricted') return can(ctx, 'view.sensitive', ev.org_id);
   if (ev.confidentiality === 'secret') return can(ctx, 'audit.read', ev.org_id) || can(ctx, 'report.approve', ev.org_id);

@@ -19,7 +19,8 @@
   let OPEN_TAB = lsGet('tab') || 'mobile';
   let SHEET_YEAR = null;          // 頁籤檢視的年度（null＝有資料的最新一年）
   const COLLAPSED = new Set(JSON.parse(lsGet('collapsed') || '[]'));
-  let YEAR = new Date().getFullYear();
+  // 年度跟著平台上方的年度選單（嵌入時帶 ?year=）；單獨開啟時預設今年
+  let YEAR = Number(new URLSearchParams(location.search).get('year')) || new Date().getFullYear();
   let METRIC = null;              // 中欄選的指標（換節點時清掉）
   let FOCUS = null;               // 右欄焦點 { assetId, metric, label } 或 { zone: true, label }
   let CUR = null;                 // 目前節點資料
@@ -612,7 +613,7 @@
     }
     // 版面：上面是要填的數值，下面是補充說明（關聯圖、逐月比對、規格、QR、異動歷程）
     const head = main.querySelector('.i-head');
-    const fill = [a.assetType === 'power_account' ? usageBox(a, () => renderAsset(id, root)) : null, entryForm(d, () => renderAsset(id, root), side), recentList(d)].filter(Boolean);
+    const fill = [a.assetType === 'power_account' ? usageBox(a, () => renderAsset(id, root)) : null, entryForm(d, () => renderAsset(id, root), side), recentList(d), evidenceList(d, a, () => renderAsset(id, root))].filter(Boolean);
     head.after(...fill, el('h3', { class: 'tv-more', text: '補充說明' }));
     main.append(specList(a));
     main.append(qrBox(a));
@@ -762,6 +763,31 @@
   }
   // 異動歷程（原「異動登錄」：新增、修改、停用都會自動留紀錄，含原因與經手人）
   const CHANGE = { create: '新增', update: '修改', disable: '停用', clone: '複製', move: '搬移' };
+  // 佐證：佐證文件庫上傳、匯入與辨識進來的檔案，凡是掛在本標的或被本年度數據引用的都列出；電號另列還沒歸檔的電費單
+  function evidenceList(d, a, done) {
+    const box = el('div', {});
+    const openCell = (e) => (e.canOpen ? el('a', { href: `/api/v1/evidence/${encodeURIComponent(e.id)}/file`, target: '_blank', rel: 'noopener', text: e.filename }) : el('span', { text: `${e.filename}（無權開啟）` }));
+    const table = (rows, extra) => {
+      const t = el('table', { class: 'tv-table wrap' });
+      t.append(el('thead', {}, el('tr', {}, ['檔案', '種類', '說明', '上傳', extra ? '' : '關聯'].map((x) => el('th', { text: x })))));
+      const tb = el('tbody');
+      for (const e of rows) tb.append(el('tr', {}, [el('td', {}, openCell(e)), el('td', { text: e.kind || '' }), el('td', { text: (e.note || '').length > 50 ? `${e.note.slice(0, 50)}…` : (e.note || ''), title: e.note || '' }),
+        el('td', { text: `${(e.uploaded_at || '').slice(0, 10)} ${e.uploaded_by_name || ''}` }), el('td', {}, extra ? extra(e) : el('span', { text: [e.direct ? '掛在本標的' : null, e.obs_count ? `${e.obs_count} 筆數據引用` : null].filter(Boolean).join('、') }))]));
+      t.append(tb); return el('div', { class: 'tv-scroll' }, t);
+    };
+    box.append(el('h3', { class: 'i-h3', text: `佐證文件（${d.evidence.length}）` }));
+    box.append(d.evidence.length ? table(d.evidence) : el('p', { class: 'note', text: `沒有掛在本標的、或被 ${YEAR - 1911} 年數據引用的佐證。` }));
+    if (d.unfiled?.length) {
+      box.append(el('h3', { class: 'i-h3', text: `尚未歸檔的電費單（${d.unfiled.length}）` }));
+      box.append(el('p', { class: 'note', text: '佐證文件庫或匯入與辨識上傳、還沒對應到任何標的的電費單。確認是這個電號的，按「歸到本電號」。' }));
+      box.append(table(d.unfiled, (e) => {
+        const b = el('button', { type: 'button', class: 'btn', text: '歸到本電號' });
+        b.addEventListener('click', async () => { try { await post(`/api/v1/evidence/${encodeURIComponent(e.id)}`, { assetId: a.id }, 'PATCH'); toast('已歸檔', 'ok'); done(); } catch (err) { toast(err.message, 'err'); } });
+        return b;
+      }));
+    }
+    return box;
+  }
   function historyList(d) {
     const box = el('div', {});
     box.append(el('h3', { class: 'i-h3', text: '異動歷程' }));

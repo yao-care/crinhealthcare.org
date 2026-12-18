@@ -22,7 +22,7 @@ function legacy(title, mode, sec) {
   const o = org();
   if (!state.me.legacyHid) return page(title, {}, note('這一頁要用院所的帳號開啟（系統管理員帳號沒有綁定院所）。'));
   if (o?.code !== state.me.legacyHid) return page(title, {}, note(`你的帳號屬於 ${state.me.orgs.find((x) => x.code === state.me.legacyHid)?.name || state.me.legacyHid}，請在上方切換到該院所。`));
-  const qs = new URLSearchParams({ embed: mode, ...(sec ? { sec } : {}) });
+  const qs = new URLSearchParams({ embed: mode, year: String(state.year), ...(sec ? { sec } : {}) });
   return page(title, {}, frame(`/?${qs}`, title));
 }
 
