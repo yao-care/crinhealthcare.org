@@ -206,7 +206,7 @@ async function detail({ id }, qy) {
         h('p', { class: 'muted' }, '貼在設備或表計旁；掃描後直接開這個標的的現場盤點頁。')), { okText: null, cancelText: '關閉' }))),
     a.applicability === 'not_applicable' ? note(`判定不適用：${a.applicability_reason || ''}${a.applicability_approved_by ? '（已核准）' : '（待另一位審核者核准）'}`, a.applicability_approved_by ? '' : 'warn') : null,
     d.item?.special_rules?.length ? note(`特殊規則：${d.item.special_rules.join('；')}`) : null,
-    a.attrs?.devices?.rows?.length ? deviceList(a.attrs.devices) : null);
+    ...[a.attrs?.devices, ...(a.attrs?.devicesHistory || [])].filter((dv) => dv?.rows?.length).map((dv) => deviceList(dv)));
 
   let body;
   if (tab === 'overview') body = await overviewTab(d);
@@ -417,7 +417,7 @@ function deviceList(dv) {
   const cols = Object.keys(dv.rows[0]).filter((k) => dv.rows.some((r) => r[k] !== null && r[k] !== '' && r[k] !== undefined));
   const total = dv.rows.reduce((n, r) => n + (Number(r['數量']) || 1), 0);
   return h('details', { class: 'pf-card pf-fold' },
-    h('summary', h('h2', `設備清冊（${dv.rows.length} 筆、共 ${total} 台）`), h('span', { class: 'muted pf-small' }, `　${dv.year - 1911} 年收集表匯入`)),
+    h('summary', h('h2', `${dv.year - 1911} 年設備清冊（${dv.rows.length} 筆、共 ${total} 台）`), h('span', { class: 'muted pf-small' }, dv.evidenceId ? '　收集表匯入' : '　依現場照片整理')),
     h('p', { class: 'pf-small muted' }, '來源：', dv.evidenceId ? evidenceLink({ id: dv.evidenceId, filename: dv.from }) : dv.from),
     table(cols.map((k) => ({ label: k, render: (r) => (typeof r[k] === 'number' ? r[k].toLocaleString('zh-TW', { maximumFractionDigits: 6 }) : r[k] ?? '') })), dv.rows));
 }

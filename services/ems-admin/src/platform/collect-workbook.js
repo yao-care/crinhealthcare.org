@@ -299,7 +299,7 @@ export async function importCollectWorkbook(ctx, { orgId, evidenceId }) {
   }
   for (const { a, rows } of groups.values()) {
     const attrs = parseJson(a, ['attrs']).attrs || {};
-    attrs.devices = { year, from: ev.filename, evidenceId: ev.id, rows };
+    Object.assign(attrs, putRoster(attrs, { year, from: ev.filename, evidenceId: ev.id, rows }));
     update('assets', a.id, { attrs: JSON.stringify(attrs), updated_at: nowIso() });
     stats.devices += rows.length;
   }
@@ -441,6 +441,17 @@ const sha256hex = (b) => createHash('sha256').update(b).digest('hex');
 const ownerOf = (a) => (a?.owner_user_id ? q.get('SELECT display_name, unit FROM users WHERE id = ?', a.owner_user_id) : null);
 const assetBrief = (a) => (a ? { id: a.id, name: a.name, owner: ownerOf(a) } : null);
 
+// 設備清冊分年度：attrs.devices 放最新一年，較早的年度放 attrs.devicesHistory（同年度覆蓋，不會讓舊年度蓋掉新年度）
+export function putRoster(attrs, roster) {
+  const all = [attrs.devices, ...(attrs.devicesHistory || [])].filter((d) => d?.year && d.year !== roster.year);
+  const sorted = [roster, ...all].sort((x, y) => y.year - x.year);
+  return { devices: sorted[0], devicesHistory: sorted.slice(1) };
+}
+export function rosterFor(attrs, year) {
+  const all = [attrs?.devices, ...(attrs?.devicesHistory || [])].filter(Boolean);
+  return all.find((d) => d.year === year) || attrs?.devices || null;
+}
+
 export async function collectSheetData(ctx, { orgId, name }) {
   assertCan(ctx, 'view.internal', orgId);
   const list = await collectSheets(ctx, { orgId });
@@ -497,7 +508,7 @@ export async function collectSheetData(ctx, { orgId, name }) {
   const devAssets = name === '冷媒'
     ? q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND domain = 'gas' AND asset_type <> 'fire_extinguisher'", orgId)
     : name === '滅火器' ? q.all("SELECT * FROM assets WHERE org_id = ? AND status = 'active' AND asset_type = 'fire_extinguisher'", orgId) : [];
-  const groups = devAssets.map((a) => ({ asset: assetBrief(a), devices: parseJson(a, ['attrs']).attrs?.devices })).filter((g) => g.devices?.rows?.length)
+  const groups = devAssets.map((a) => ({ asset: assetBrief(a), devices: rosterFor(parseJson(a, ['attrs']).attrs, year) })).filter((g) => g.devices?.rows?.length)
     .map((g) => ({ asset: g.asset, year: g.devices.year, rows: g.devices.rows }));
   if (groups.length) { out.kind = 'devices'; out.groups = groups; return out; }
   if (name === '填表說明') {
