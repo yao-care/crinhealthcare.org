@@ -544,6 +544,15 @@ const MIGRATIONS = [
   ALTER TABLE evidence_files ADD COLUMN inbox_done_at TEXT;
   CREATE INDEX IF NOT EXISTS idx_evidence_inbox ON evidence_files (inbox_status, org_id);
   `,
+  // 12：盤查總表覆核（印出來給院內各承辦核對，逐頁同意／退回）。只記核對結果，不改數值；data_hash＝該頁紀錄的覆核碼，資料變動後自動失效
+  `
+  CREATE TABLE summary_reviews (
+    id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organizations(id), year INTEGER NOT NULL, sheet_name TEXT NOT NULL,
+    data_hash TEXT NOT NULL, records INTEGER NOT NULL DEFAULT 0, decision TEXT NOT NULL CHECK (decision IN ('approve','return')), note TEXT,
+    reviewer TEXT NOT NULL REFERENCES users(id), reviewer_name TEXT, at TEXT NOT NULL
+  );
+  CREATE INDEX summary_reviews_org ON summary_reviews(org_id, year);
+  `,
 ];
 
 let db = null;

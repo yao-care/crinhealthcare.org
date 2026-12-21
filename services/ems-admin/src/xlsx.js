@@ -367,13 +367,23 @@ export function buildWorkbook(sheets) {
         + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${d}.xml"/></Relationships>`, 'utf8'));
       drawing = '<drawing r:id="rId1"/>';
     }
+    // 列印：print＝{ landscape, titleRows（每頁重複的表頭列數）, freeze（凍結列數）}；一律縮成一頁寬
+    const pr = sh.print || null;
+    const sheetPr = pr ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '';
+    const views = pr?.freeze ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${pr.freeze}" topLeftCell="A${pr.freeze + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` : '';
+    const page = pr ? '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/>'
+      + `<pageSetup paperSize="9" orientation="${pr.landscape ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>`
+      + '<headerFooter><oddFooter>&amp;C第 &amp;P 頁，共 &amp;N 頁</oddFooter></headerFooter>' : '';
     files.set(`xl/worksheets/sheet${i + 1}.xml`, Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${cols}<sheetData>${rowsXml}</sheetData>${merges}${drawing}</worksheet>`, 'utf8'));
+      + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${sheetPr}${views}${cols}<sheetData>${rowsXml}</sheetData>${merges}${page}${drawing}</worksheet>`, 'utf8'));
   });
   files.set('xl/workbook.xml', Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
     + names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')
-    + `</sheets>${hasFormula ? '<calcPr calcId="191029" fullCalcOnLoad="1"/>' : ''}</workbook>`, 'utf8'));
+    + '</sheets>'
+    + (sheets.some((sh) => sh.print?.titleRows) ? `<definedNames>${sheets.map((sh, i) => (sh.print?.titleRows
+      ? `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${esc(names[i].replace(/'/g, "''"))}'!$1:$${sh.print.titleRows}</definedName>` : '')).join('')}</definedNames>` : '')
+    + `${hasFormula ? '<calcPr calcId="191029" fullCalcOnLoad="1"/>' : ''}</workbook>`, 'utf8'));
   files.set('xl/_rels/workbook.xml.rels', Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
     + names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')

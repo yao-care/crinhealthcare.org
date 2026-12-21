@@ -30,6 +30,7 @@ import * as P from './profile.js';
 import * as EM from './measures.js';
 import * as T from './inv-tree.js';
 import * as GS from './ghg-sheets.js';
+import * as SUM from './ghg-summary.js';
 import * as U from './usage.js';
 import { computeAll, ALL_RULE_CODES, STATE_LABEL } from './calc.js';
 import { DOMAINS, ASSET_TYPES, WORK_STATUS, APPLICABILITY, USAGE_STATUS, ASSET_ATTRS } from './seed/dictionary.js';
@@ -159,6 +160,13 @@ route('DELETE', '/api/v1/asset-links/:id', '結束上下層關係', (ctx, { para
 route('GET', '/api/v1/orgs/:id/inv-tree', '盤點樹：油水電氣；電分台電（電號→分盤→設備）與分區（建物→樓層）', (ctx, { params }) => T.tree(ctx, params.id));
 route('POST', '/api/v1/orgs/:id/ghg-sheet/rows', '盤查表單頁籤：修改或新增一列（row 空白＝新增）；存檔後依原匯入規則重算該頁觀測，改過的值成為新版本', (ctx, { params, body }) => GS.saveSheetRow(ctx, params.id, body));
 route('POST', '/api/v1/orgs/:id/ghg-sheet/rows/delete', '盤查表單頁籤：刪除一列（標記刪除；該列的觀測補一個歸零的新版本）', (ctx, { params, body }) => GS.deleteSheetRow(ctx, params.id, body));
+route('GET', '/api/v1/orgs/:id/ghg-summary', '盤查總表：各頁（依該院習慣格式）的筆數、覆核碼與覆核狀態（year 選填）', (ctx, { params, query }) => SUM.summaryStatus(ctx, params.id, query.year));
+route('GET', '/api/v1/orgs/:id/ghg-summary.xlsx', '盤查總表 Excel：總表＋各頁明細＋覆核紀錄，可直接列印核對（year 選填）', (ctx, { params, query, res }) => {
+  const { buffer, filename } = SUM.summaryWorkbook(ctx, params.id, query.year);
+  res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buffer.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'private, no-store' });
+  res.end(buffer); return RAW;
+});
+route('POST', '/api/v1/orgs/:id/ghg-summary/review', '盤查總表覆核：某頁（sheet；* ＝全部有資料的頁）同意或退回（decision＝approve｜return，退回須填 note；code＝畫面上的覆核碼）', (ctx, { params, body }) => SUM.reviewSheet(ctx, params.id, body));
 route('GET', '/api/v1/orgs/:id/ghg-sheet', '盤查表單頁籤檢視：某頁籤（tab）某年度（year 選填）的系統合計、原檔各列與觀測', (ctx, { params, query }) => GS.tabView(ctx, params.id, query.tab, query.year));
 route('GET', '/api/v1/inv-node', '盤點節點內容（kind=asset｜building｜floor；year、metric 選填）', (ctx, { query }) => {
   if (query.kind === 'asset') return T.assetNode(ctx, query.id, { year: query.year, metric: query.metric });

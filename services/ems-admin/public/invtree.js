@@ -143,6 +143,12 @@
       modeBar.append(b);
     }
     box.append(modeBar);
+    {
+      const r = el('div', { class: 'tv-dom' + (activeId === 'tree:summary' ? ' active' : '') });
+      const b = el('button', { type: 'button', class: 'tv-domname' }, [el('span', { class: 'tv-dcaret', text: '' }), el('span', { text: '🖨 盤查總表下載與覆核' })]);
+      b.addEventListener('click', () => UI.goSection('tree:summary'));
+      r.append(b); box.append(r);
+    }
     const flat = (id, text) => {
       const r = el('div', { class: 'tv-dom' + (activeId === id ? ' active' : '') });
       const b = el('button', { type: 'button', class: 'tv-domname' }, [el('span', { class: 'tv-dcaret', text: '' }), el('span', { text })]);
@@ -380,6 +386,7 @@
     if (sub === 'inv') return renderOverview(root);
     if (sub === 'profile') return wrapErr(root, () => renderProfile(root));
     if (sub === 'reports') return wrapErr(root, () => renderReports(root));
+    if (sub === 'summary') return wrapErr(root, () => renderSummary(root));
     if (sub === 'dom') return renderDomain(arg, root);
     if (sub === 'sheet') return wrapErr(root, () => renderSheet(arg, root));
     if (sub === 'tpc') return renderTpc(root);
@@ -395,6 +402,7 @@
     if (sub === 'inv') return `${pre}盤點`;
     if (sub === 'profile') return '盤點 › 院所基本資料';
     if (sub === 'reports') return '盤點 › 申報與報告';
+    if (sub === 'summary') return '盤點 › 盤查總表下載與覆核';
     if (sub === 'dom') return `${pre}盤點 › ${domainOf(arg)?.label || arg}`;
     if (sub === 'sheet') return `盤點 › 盤查表單 › ${arg === '_rest' ? '其他盤點項目' : TREE?.sheets?.tabs.find((t) => t.key === arg)?.name || arg}`;
     if (sub === 'tpc') return `${pre}盤點 › 電 › 台電`;
@@ -858,6 +866,61 @@
   }
 
   // ── 申報與報告（原「申報與報告」）：模板清單與本院報告案件；產出、送審、匯出在平台 ──
+  // 盤查總表：一次下載所有盤查活動數據（Excel，照該院習慣的工作簿頁籤），印出來給各承辦核對；核對無誤逐頁〔同意〕或整份〔全部同意〕
+  let SUM_YEAR = null;
+  async function renderSummary(root) {
+    const { main, side } = layout(root);
+    main.append(el('p', { class: 'muted', text: '載入中…' }));
+    const d = await call(`/api/v1/orgs/${ORG.id}/ghg-summary${SUM_YEAR ? `?year=${SUM_YEAR}` : ''}`);
+    main.textContent = '';
+    const ysel = el('select', { 'aria-label': '年度' });
+    for (const y of d.years) ysel.append(el('option', { value: String(y), text: `${y - 1911} 年（${y}）`, selected: y === d.year }));
+    ysel.addEventListener('change', () => { SUM_YEAR = Number(ysel.value); renderSummary(root); });
+    main.append(el('div', { class: 'i-head' }, [el('h2', { text: '盤查總表下載與覆核' }), ysel]));
+    const dl = el('a', { class: 'i-btnlink primary', href: `/api/v1/orgs/${ORG.id}/ghg-summary.xlsx?year=${d.year}`, download: '', text: `下載 ${d.year - 1911} 年盤查總表（Excel）` });
+    main.append(el('div', { class: 'tv-uact' }, [dl, el('span', { class: 'muted', text: `明細依「${d.format}」頁籤排列；第一頁是總表（逐月＋全年合計），最後一頁是覆核紀錄。` })]));
+    main.append(el('p', { class: 'note', text: '印出來給各承辦核對。紙本每頁上方的覆核碼要跟下表一致，才是同一份資料。核對無誤按〔同意〕；有錯按〔退回〕寫明哪裡不對，會通知登錄資料的同仁。同意只記錄核對結果，不會改動數值；之後資料若有變動，狀態會自動變成「需重新覆核」。' }));
+    const pill = (s) => {
+      const r = s.review;
+      const cls = !r ? '' : r.stale ? 'warn' : r.decision === 'approve' ? 'ok' : 'err';
+      return el('span', { class: `i-pill ${cls}`, text: !r ? '未覆核' : r.stale ? '需重新覆核' : r.decision === 'approve' ? '已同意' : '退回' });
+    };
+    const review = async (s, decision) => {
+      let note = '';
+      if (decision === 'return') {
+        const t = el('textarea', { rows: 3, placeholder: '例：3 月加油單少一張 25 公升' });
+        if (!(await confirmModal({ title: `退回「${s.name}」`, node: el('div', {}, [field('哪裡不對（必填）', t)]), okText: '退回', danger: true }))) return;
+        note = t.value.trim(); if (!note) { toast('請寫明哪裡不對', 'err'); return; }
+      }
+      await post(`/api/v1/orgs/${ORG.id}/ghg-summary/review`, { year: d.year, sheet: s.name, decision, note, code: s.code });
+      toast(decision === 'approve' ? `已同意「${s.name}」` : `已退回「${s.name}」`, 'ok');
+      renderSummary(root);
+    };
+    const t = el('table', { class: 'tv-table' });
+    t.append(el('thead', {}, el('tr', {}, ['頁籤', '有資料的標的', '筆數', '覆核碼', '覆核狀態', ''].map((h) => el('th', { text: h })))));
+    const tb = el('tbody');
+    for (const s of d.sheets) {
+      const n = s.records + (s.rosterRows ? `（另清冊 ${s.rosterRows} 列）` : '');
+      const by = s.review ? `${s.review.by}・${s.review.at.slice(0, 16).replace('T', ' ')}${s.review.note ? `：${s.review.note}` : ''}` : '';
+      const act = el('td', {});
+      if (d.canReview && (s.records || s.rosterRows)) act.append(el('div', { class: 'tv-uact' }, [btn('同意', () => review(s, 'approve')), btn('退回', () => review(s, 'return'), 'danger')]));
+      tb.append(el('tr', {}, [el('td', { text: s.name }), el('td', { class: 'num', text: `${s.assetsWithData} / ${s.assets}` }), el('td', { class: 'num', text: String(n) }),
+        el('td', { text: s.code }), el('td', {}, [pill(s), by ? el('div', { class: 'muted', text: by }) : null]), act]));
+    }
+    t.append(tb);
+    main.append(el('div', { class: 'tv-scroll' }, t));
+    const pending = d.sheets.filter((s) => (s.records || s.rosterRows) && (!s.review || s.review.stale || s.review.decision !== 'approve'));
+    if (d.canReview && pending.length) {
+      main.append(el('div', { class: 'tv-uact' }, [btn(`整份確認無誤，全部同意（${pending.length} 頁）`, async () => {
+        if (!(await confirmModal({ title: `${d.year - 1911} 年盤查總表全部同意？`, body: `會把還沒同意的 ${pending.length} 頁一次記為「已同意」（以目前的覆核碼為準）。`, okText: '全部同意' }))) return;
+        await post(`/api/v1/orgs/${ORG.id}/ghg-summary/review`, { year: d.year, sheet: '*', decision: 'approve', codes: Object.fromEntries(pending.map((s) => [s.name, s.code])) });
+        toast('已全部同意', 'ok'); renderSummary(root);
+      }, 'primary')]));
+    }
+    if (!d.canReview) main.append(el('p', { class: 'muted', text: '你的帳號可以下載總表，但沒有覆核權限。' }));
+    renderSide(side);
+  }
+
   async function renderReports(root) {
     const { main, side } = layout(root);
     const [tpls, cases] = await Promise.all([call('/api/v1/report-templates'), call(`/api/v1/report-cases?orgId=${ORG.id}`).catch(() => [])]);
