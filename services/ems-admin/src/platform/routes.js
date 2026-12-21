@@ -161,8 +161,8 @@ route('GET', '/api/v1/orgs/:id/inv-tree', '盤點樹：油水電氣；電分台�
 route('POST', '/api/v1/orgs/:id/ghg-sheet/rows', '盤查表單頁籤：修改或新增一列（row 空白＝新增）；存檔後依原匯入規則重算該頁觀測，改過的值成為新版本', (ctx, { params, body }) => GS.saveSheetRow(ctx, params.id, body));
 route('POST', '/api/v1/orgs/:id/ghg-sheet/rows/delete', '盤查表單頁籤：刪除一列（標記刪除；該列的觀測補一個歸零的新版本）', (ctx, { params, body }) => GS.deleteSheetRow(ctx, params.id, body));
 route('GET', '/api/v1/orgs/:id/ghg-summary', '盤查總表：各頁（依該院習慣格式）的筆數、覆核碼與覆核狀態（year 選填）', (ctx, { params, query }) => SUM.summaryStatus(ctx, params.id, query.year));
-route('GET', '/api/v1/orgs/:id/ghg-summary.xlsx', '盤查總表 Excel：總表＋各頁明細＋確認紀錄，可直接列印核對（year 選填；sheets＝只匯出這幾頁，逗號分隔）', (ctx, { params, query, res }) => {
-  const { buffer, filename } = SUM.summaryWorkbook(ctx, params.id, query.year, { sheets: query.sheets ? String(query.sheets).split(',') : null });
+route('GET', '/api/v1/orgs/:id/ghg-summary.xlsx', '盤查總表 Excel：總表＋各頁明細＋確認紀錄，可直接列印核對：預設用院方原檔格式，format=platform 為平台統一格式（year 選填；sheets＝只看這幾頁，逗號分隔）', async (ctx, { params, query, res }) => {
+  const { buffer, filename } = await (query.format === 'platform' ? SUM.summaryWorkbook : SUM.originalSummary)(ctx, params.id, query.year, { sheets: query.sheets ? String(query.sheets).split(',') : null });
   res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': buffer.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, 'Cache-Control': 'private, no-store' });
   res.end(buffer); return RAW;
 });

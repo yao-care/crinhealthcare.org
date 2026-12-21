@@ -3,6 +3,8 @@
 // 活頁簿：
 //   總表      每個標的 × 指標（× 資料來源）一列，1～12 月＋跨月＋全年合計
 //   明細頁    照該院習慣的盤查工作簿頁籤（summary-formats.js）排，每筆原始紀錄一列，標的小計；頁尾簽名欄
+//   （以上是平台統一格式 summaryWorkbook；院方有自己的盤查工作簿時，預設下載原檔格式 originalSummary：
+//     原檔原封不動，只改寫平台數值不同的格子，最後加「平台對照」「確認紀錄」兩頁）
 //   確認紀錄  每一頁的覆核碼、邀請了誰、確認狀態、確認人、時間、意見
 //
 // 確認流程（以「頁」為單位）：承辦挑頁 →〔邀請確認〕指定負責的長官（院內帳號）→ 長官收到通知，在「數字確認」下載自己那幾頁核對
@@ -18,6 +20,7 @@ import { FORMATS, matches } from './summary-formats.js';
 import { notify } from './collab.js';
 import { orgsFor } from './authz.js';
 import { rosterFor } from './collect-workbook.js';
+import { originalOf, originalWorkbook } from './original-export.js';
 
 const STATE_ZH = { measured: '實測', estimated: '推估', calculated: '計算', missing: '缺漏', zero: '零', unknown: '未知', not_applicable: '不適用' };
 const QUALITY_ZH = { valid: '通過', warning: '警示', pending_validation: '待檢核', invalid: '不通過', rejected: '退回' };
@@ -117,7 +120,9 @@ const userName = (id) => q.get('SELECT display_name FROM users WHERE id = ?', id
 // ── 承辦畫面：各頁筆數、覆核碼、邀請與確認狀態 ──
 export function summaryStatus(ctx, orgId, year) {
   const b = build(ctx, orgId, year);
+  const src = originalOf(ctx, b.org, b.year);
   return { year: b.year, years: b.years, format: b.format, canInvite: can(ctx, 'summary.review', orgId),
+    original: src ? { files: src.files.map((f) => f.filename), year: src.year } : null,
     sheets: b.sheets.map((s) => ({ name: s.name, assets: s.assets.length, assetsWithData: s.assetsWithData, records: s.obs.length, rosterRows: s.rosterRows, code: s.code,
       review: s.review, invites: s.invites, reviewText: reviewText(s) })) };
 }
@@ -233,6 +238,41 @@ const monthOf = (o) => {
   return span <= 32 ? Number(o.period_start.slice(5, 7)) : null;
 };
 
+// 確認紀錄頁
+function confirmSheet(b, head, now) {
+  const rv = [[C(`${head}盤查數字確認紀錄`, 'title')], [C(`匯出 ${now}`, 'note')], [],
+    ['頁籤', '標的數', '筆數', '覆核碼', '待確認（已邀請）', '確認狀態', '確認人', '時間', '意見'].map((h) => C(h, 'head'))];
+  for (const s of b.sheets) rv.push([C(s.name), N(s.assets.length), N(s.obs.length + s.rosterRows), C(s.code), C(s.invites.map((x) => x.reviewerName).join('、')),
+    C(!s.review ? '未確認' : s.review.stale ? '資料已變動，需重新確認' : s.review.decision === 'approve' ? '已同意' : '退回'),
+    C(s.review?.by || ''), C(s.review ? s.review.at.slice(0, 16).replace('T', ' ') : ''), C(s.review?.note || '')]);
+  return ({ name: '確認紀錄', rows: rv, cols: [30, 8, 8, 11, 18, 20, 14, 17, 30], print: { landscape: true, titleRows: 4 } });
+}
+
+// ── 原檔格式：該院有自己的盤查工作簿就用它；沒有（或該年度沒有原檔）回平台統一格式 ──
+export async function originalSummary(ctx, orgId, year, { sheets } = {}) {
+  const b = build(ctx, orgId, year);
+  const src = originalOf(ctx, b.org, b.year);
+  if (!src) return summaryWorkbook(ctx, orgId, year, { sheets });
+  if (sheets?.length) { b.sheets = b.sheets.filter((s) => sheets.includes(s.name)); if (!b.sheets.length) throw notFound('頁籤'); }
+  const now = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+  const head = `${b.org.name} ${roc(b.year)} 年（${b.year}）`;
+  const tail = (changes, notes) => {
+    const r = [[C(`${head}平台數值與原檔對照`, 'title')],
+      [C(`匯出 ${now}｜範本：${src.files.map((f) => f.filename).join('、')}${src.year !== b.year ? `（${roc(src.year)} 年格式，資料格換成 ${roc(b.year)} 年平台數值）` : ''}｜前面各頁是原檔，只有下列格子依平台數值改寫`, 'note')], [],
+      ['頁籤', '儲存格', '原檔', '平台', '說明'].map((h) => C(h, 'head'))];
+    if (!changes.length) r.push([C(src.year === b.year ? '（平台數值與原檔一致，沒有改寫任何格子）' : '（換年度重填，不逐格列出）'), C(''), C(''), C(''), C('')]);
+    const val = (v) => (typeof v === 'number' || (v !== '' && Number.isFinite(Number(v))) ? N(Number(v)) : C(v));
+    for (const c of changes) r.push([C(c.sheet), C(c.ref), val(c.from), val(c.to), C(c.why)]);
+    if (notes.length) { r.push([], [C('平台有、但原檔放不進去或合計不一致的資料（未寫入前面各頁）', 'bold')], ['頁籤', '說明'].map((h) => C(h, 'head'))); for (const x of notes) r.push([C(x.sheet || '—'), C(x.text)]); }
+    return buildWorkbook([{ name: '平台對照', rows: r, cols: [30, 40, 14, 14, 50], print: { landscape: true, titleRows: 4 } }, confirmSheet(b, head, now)]).buffer;
+  };
+  // 長官只看被邀請的頁；某年度原檔的頁籤名稱不同時（例：803 的 112 年）用環境部表單頁籤名稱對
+  const only = sheets?.length ? new Set(['平台對照', '確認紀錄', ...b.sheets.flatMap((s) => [s.name, ...s.assets.map((a) => TABS.find((t) => t.key === tabOf(a))?.name).filter(Boolean)])]) : null;
+  const r = await originalWorkbook(ctx, b.org, b.year, src, { tail, only });
+  audit({ actor: ctx.userId, actorName: ctx.name, orgId, action: 'summary.export', targetType: 'org', targetId: orgId, after: { year: b.year, format: 'original', template: src.files.map((f) => f.id), changes: r.changes.length, notes: r.notes.length, sheets: b.sheets.map((s) => [s.name, s.code]) } });
+  return { buffer: r.buffer, filename: `${b.org.name}_${roc(b.year)}年盤查總表_${now.slice(0, 10).replace(/-/g, '')}.xlsx`, changes: r.changes, notes: r.notes };
+}
+
 // sheets：只匯出這幾頁（長官下載自己被邀請確認的頁）；不給＝整本
 export function summaryWorkbook(ctx, orgId, year, { sheets } = {}) {
   const b = build(ctx, orgId, year);
@@ -299,13 +339,7 @@ export function summaryWorkbook(ctx, orgId, year, { sheets } = {}) {
     out.push({ name: s.name, rows: r, cols: [28, 11, 11, 16, 13, 8, 7, 18, 30, 24, 7], print: { landscape: true, titleRows: 4, freeze: 4 } });
   }
 
-  // 確認紀錄
-  const rv = [[C(`${head}盤查數字確認紀錄`, 'title')], [C(`匯出 ${now}`, 'note')], [],
-    ['頁籤', '標的數', '筆數', '覆核碼', '待確認（已邀請）', '確認狀態', '確認人', '時間', '意見'].map((h) => C(h, 'head'))];
-  for (const s of b.sheets) rv.push([C(s.name), N(s.assets.length), N(s.obs.length + s.rosterRows), C(s.code), C(s.invites.map((x) => x.reviewerName).join('、')),
-    C(!s.review ? '未確認' : s.review.stale ? '資料已變動，需重新確認' : s.review.decision === 'approve' ? '已同意' : '退回'),
-    C(s.review?.by || ''), C(s.review ? s.review.at.slice(0, 16).replace('T', ' ') : ''), C(s.review?.note || '')]);
-  out.push({ name: '確認紀錄', rows: rv, cols: [30, 8, 8, 11, 18, 20, 14, 17, 30], print: { landscape: true, titleRows: 4 } });
+  out.push(confirmSheet(b, head, now));
 
   audit({ actor: ctx.userId, actorName: ctx.name, orgId, action: 'summary.export', targetType: 'org', targetId: orgId, after: { year: b.year, sheets: b.sheets.map((s) => [s.name, s.code]) } });
   const { buffer } = buildWorkbook(out);

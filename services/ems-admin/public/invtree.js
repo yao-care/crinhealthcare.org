@@ -880,7 +880,11 @@
     ysel.addEventListener('change', () => { SUM_YEAR = Number(ysel.value); renderSummary(root); });
     main.append(el('div', { class: 'i-head' }, [el('h2', { text: '盤查總表下載與數字確認' }), ysel]));
     const dl = el('a', { class: 'i-btnlink primary', href: `/api/v1/orgs/${ORG.id}/ghg-summary.xlsx?year=${d.year}`, download: '', text: `下載 ${d.year - 1911} 年盤查總表（Excel）` });
-    main.append(el('div', { class: 'tv-uact' }, [dl, el('span', { class: 'muted', text: `明細依「${d.format}」頁籤排列；第一頁是總表（逐月＋全年合計），最後一頁是確認紀錄。` })]));
+    const alt = el('a', { class: 'i-btnlink', href: `/api/v1/orgs/${ORG.id}/ghg-summary.xlsx?year=${d.year}&format=platform`, download: '', text: '下載逐月彙總（平台格式）' });
+    main.append(el('div', { class: 'tv-uact' }, d.original ? [dl, alt] : [dl]));
+    main.append(el('p', { class: 'note', text: d.original
+      ? `盤查總表就是院方原本的工作簿（${d.original.files.join('、')}${d.original.year !== d.year ? `，沿用 ${d.original.year - 1911} 年格式填 ${d.year - 1911} 年資料` : ''}），表頭、欄位、公式都一樣，只把跟平台不同的數值換成平台的。最後兩頁是「平台對照」（改了哪些格）和「確認紀錄」。`
+      : `${d.year - 1911} 年還沒有可套用的院方盤查工作簿，先以平台格式匯出。` }));
     main.append(el('p', { class: 'note', text: '勾選要確認的頁，選負責的長官按〔邀請確認〕。長官會收到通知，在平台的「數字確認」下載自己那幾頁核對後按同意或退回，結果會通知你。紙本每頁上方的覆核碼要跟下表一致，才是同一份資料；同意後資料若有變動，會自動變成「需重新確認」。' }));
     const pill = (s) => {
       const r = s.review;

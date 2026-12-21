@@ -117,3 +117,53 @@ test('承辦邀請長官確認：只有被邀請的人能同意／退回；資�
   assert.deepEqual(names, ['總表', '5. 公務車_汽油', '確認紀錄']);
   assert.ok(q.get("SELECT COUNT(*) n FROM audit_events WHERE action IN ('summary.approve','summary.return','summary.invite')").n >= 3);
 });
+
+// ── 院方原檔格式 ──
+const { insertRowsAfter, originalOf } = await import('../src/platform/original-export.js');
+const { buildWorkbook, mergeWorkbooks, patchWorkbook } = await import('../src/xlsx.js');
+const E = await import('../src/platform/evidence.js');
+
+test('原檔格式：原檔工作表原封不動，只改寫平台改過的格子；公式格不覆寫；最後加平台對照與確認紀錄', async () => {
+  const name = '5. 公務車_汽油';
+  const orig = buildWorkbook([{ name: '溫室氣體排放', rows: [['合計', { f: `'${name}'!K2` }]] },
+    { name, rows: [[{ v: '發票編號', s: 'head' }, '院區', '車牌號碼', '購買日期', '燃料種類', '燃料使用量', '', '', '', '', '總用油量'], ['A1', '802', 'AMW-0936', '2024-01-05', '車用汽油', { v: 30, s: 'num' }, '', '', '', '', { f: 'SUM(F2:F9)' }]] }]).buffer;
+  await E.storeEvidence(col, { orgId: org, filename: '國軍高雄總醫院2024年溫室氣體盤查工作簿.xlsx', data: orig, kind: '溫室氣體盤查表單' });
+  const add = (v) => O.addObservation(col, { assetId: gas, metricCode: 'oil_consumption_l', periodStart: '2024-01-05', periodEnd: '2024-01-06', rawValue: v, sourceRecordKey: `wb802-2024:${name}!2:oil_consumption_l` });
+  add(30);
+  assert.equal(originalOf(col, { id: org, code: '802' }, 2024).mode, 'keyed');
+  let r = await S.originalSummary(col, org, 2024);
+  let wb = readWorkbook(r.buffer);
+  assert.deepEqual([...wb.sheets.keys()], ['溫室氣體排放', name, '平台對照', '確認紀錄']);
+  assert.equal(r.changes.length, 0); assert.equal(wb.sheets.get(name).cells.get('F2'), '30');
+
+  add(42);
+  r = await S.originalSummary(col, org, 2024); wb = readWorkbook(r.buffer);
+  assert.equal(wb.sheets.get(name).cells.get('F2'), '42');
+  assert.ok(wb.sheets.get(name).formulas.has('K2') && wb.sheets.get('溫室氣體排放').formulas.has('B1'));
+  assert.deepEqual(r.changes.map((c) => [c.sheet, c.ref, c.from, c.to]), [[name, 'F2', '30', 42]]);
+
+  // 長官只看被邀請的頁：其他頁隱藏但保留（公式不斷）
+  r = await S.originalSummary(col, org, 2024, { sheets: [name] }); wb = readWorkbook(r.buffer);
+  const xml = wb.files.get('xl/workbook.xml').toString();
+  assert.match(xml, /name="溫室氣體排放"[^>]*state="hidden"/); assert.doesNotMatch(xml, new RegExp(`name="${name}"[^>]*state="hidden"`));
+
+  // 平台另外登錄、原檔沒有的列：不硬塞，列在對照頁
+  O.addObservation(col, { assetId: gas, metricCode: 'oil_consumption_l', periodStart: '2024-02-05', periodEnd: '2024-02-06', rawValue: 11 });
+  r = await S.originalSummary(col, org, 2024);
+  assert.equal(r.notes.length, 1); assert.match(r.notes[0].text, /11 L/);
+  // 沒有原檔的年度回平台統一格式
+  assert.equal([...readWorkbook((await S.originalSummary(col, org, 2025)).buffer).sheets.keys()][0], '總表');
+});
+
+test('插列：合計範圍延伸、下方公式與儲存格下移；連續合併三本不互相覆蓋', () => {
+  const src = buildWorkbook([{ name: '冷媒', rows: [['項次', '量'], [1, 10], [2, 20], ['合計', { f: 'SUM(B2:B3)' }], ['查表', { f: '$B$4*2' }]], merges: ['A5:A6'] }]).buffer;
+  const s = readWorkbook(insertRowsAfter(src, '冷媒', 3, 2));
+  const x = s.files.get(s.sheets.get('冷媒').path).toString();
+  assert.match(x, /<c r="B6"[^>]*><f>SUM\(B2:B5\)<\/f>/); assert.match(x, /<c r="B7"[^>]*><f>\$B\$6\*2<\/f>/); assert.match(x, /mergeCell ref="A7:A8"/);
+  assert.equal(s.sheets.get('冷媒').cells.get('A4'), undefined);
+  const one = (n, v) => buildWorkbook([{ name: n, rows: [[v]] }]).buffer;
+  const m = readWorkbook(mergeWorkbooks(mergeWorkbooks(one('甲', 'a'), one('乙', 'b')), one('丙', 'c'))).sheets;
+  assert.deepEqual([...m].map(([n, sh]) => [n, sh.cells.get('A1')]), [['甲', 'a'], ['乙', 'b'], ['丙', 'c']]);
+  const p = readWorkbook(patchWorkbook(src, new Map([['冷媒', new Map([['B9', { v: 5, like: 'B2' }]])]])).buffer);
+  assert.equal(p.sheets.get('冷媒').cells.get('B9'), '5');
+});

@@ -323,8 +323,9 @@ export async function exportCollectWorkbook(ctx, { orgId, year, evidenceId }) {
   // 先把範本裡這些資料格清空，再填系統值（避免舊值殘留）
   for (const s of parsed.series) if (s.kind !== 'generator') put(s.sheet, s.cell, '');
   const val = (assetId, sourceName, metric, m, sheet) => {
-    const byKey = sheet && q.get(`SELECT o.value_std FROM observations o JOIN data_sources s ON s.id = o.source_id WHERE o.asset_id = ? AND s.name = ? AND o.metric_code = ? AND o.source_record_key = ? AND o.quality_status <> 'superseded' AND o.value_std IS NOT NULL ORDER BY o.version DESC LIMIT 1`,
-      assetId, sourceName, metric, `wb:${sheet}:${sourceName}:${monthStart(year, m)}`);
+    // 來源改過名字也要對得到，所以只看紀錄鍵（鍵裡已含收集表上的來源名稱）
+    const byKey = sheet && q.get(`SELECT o.value_std FROM observations o JOIN data_sources s ON s.id = o.source_id WHERE o.asset_id = ? AND o.metric_code = ? AND o.source_record_key = ? AND o.quality_status <> 'superseded' AND o.value_std IS NOT NULL ORDER BY o.version DESC LIMIT 1`,
+      assetId, metric, `wb:${sheet}:${sourceName}:${monthStart(year, m)}`);
     if (byKey) return byKey.value_std;
     const rows = q.all(`SELECT o.value_std FROM observations o JOIN data_sources s ON s.id = o.source_id WHERE o.asset_id = ? AND s.name = ? AND o.metric_code = ? AND o.period_start = ? AND o.period_end = ? AND o.quality_status <> 'superseded' AND o.value_std IS NOT NULL ORDER BY o.submitted_at DESC`,
       assetId, sourceName, metric, monthStart(year, m), monthEnd(year, m));

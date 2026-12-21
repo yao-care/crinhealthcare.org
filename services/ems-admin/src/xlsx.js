@@ -241,14 +241,17 @@ export function patchWorkbook(buf, patches) {
     if (!sheet) throw new Error(`範本裡沒有工作表：${sheetName}`);
     let xml = out.get(sheet.path).toString('utf8');
 
-    for (const [ref, value] of cellMap) {
+    for (const [ref, given] of cellMap) {
+      // { v, like }：like＝新增的格子沿用哪一格的樣式（原本就存在的格子保留自己的樣式）
+      const like = given && typeof given === 'object' ? given.like : null; const value = given && typeof given === 'object' ? given.v : given;
       const { row } = parseRef(ref);
       const cellRe = new RegExp(`<c\\b([^>]*?r="${ref}"[^>]*?)(?:/>|>([\\s\\S]*?)</c>)`);
       const hit = cellRe.exec(xml);
 
       if (hit && /<f[\s>]/.test(hit[2] ?? '')) { skippedFormula.push(`${sheetName}!${ref}`); continue; }
 
-      const attrs = (hit?.[1] ?? ` r="${ref}"`).replace(/\s*t="[^"]*"/, '');
+      const style = !hit && like ? /\bs="(\d+)"/.exec(new RegExp(`<c\\b[^>]*?r="${like}"[^>]*>`).exec(xml)?.[0] ?? '')?.[1] : null;
+      const attrs = (hit?.[1] ?? ` r="${ref}"${style ? ` s="${style}"` : ''}`).replace(/\s*t="[^"]*"/, '');
       const cell =
         value === '' || value === null || value === undefined
           ? `<c${attrs}/>`
@@ -417,7 +420,9 @@ export function mergeWorkbooks(aBuf, bBuf) {
   const relsOf = (xml) => [...xml.matchAll(/<Relationship\b[^>]*\/>/g)].map((m) => ({ raw: m[0], id: attr(m[0], 'Id'), type: attr(m[0], 'Type'), target: attr(m[0], 'Target') }));
   const resolve = (base, t) => { if (t.startsWith('/')) return t.slice(1); const parts = base.split('/').slice(0, -1); for (const seg of t.split('/')) { if (seg === '..') parts.pop(); else if (seg !== '.') parts.push(seg); } return parts.join('/'); };
   const relsPath = (p) => { const i = p.lastIndexOf('/'); return `${p.slice(0, i)}/_rels/${p.slice(i + 1)}.rels`; };
-  const renamed = (p) => { const i = p.lastIndexOf('/'); return `${p.slice(0, i)}/b_${p.slice(i + 1)}`; };
+  // 前綴每次合併都要不同：已經合併過一次的檔再接第三本時，用同一個 b_ 會蓋掉先前接進來的工作表
+  let px = 'b_'; for (let k = 2; [...A.keys()].some((p) => p.split('/').pop().startsWith(px)); k++) px = `b${k}_`;
+  const renamed = (p) => { const i = p.lastIndexOf('/'); return `${p.slice(0, i)}/${px}${p.slice(i + 1)}`; };
 
   // 1. 樣式：字型／填滿／框線整批接在後面，數字格式重編 id，cellXfs 改寫參照後接上
   let aSt = txt(A, 'xl/styles.xml'); const bSt = txt(B, 'xl/styles.xml');
