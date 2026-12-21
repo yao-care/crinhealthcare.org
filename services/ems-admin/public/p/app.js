@@ -21,7 +21,7 @@ const NAV = [
     ['board', '戰情看板 ↗', 'all'], ['#/dash/public', '全院公開進度', 'all'],
     ['#/dash/management', '院區與單位進度', ['manager', A]], ['#/dash/energy', '油水電氣趨勢', ['manager', 'collector', 'reporter', A]]]],
   ['📦 盤點', [
-    ['#/mine', '我負責的項目', ['custodian']], ['#/inventory', '院所盤點', ['collector', A]],
+    ['#/confirm', '數字確認', 'all'], ['#/mine', '我負責的項目', ['custodian']], ['#/inventory', '院所盤點', ['collector', A]],
     ['#/collect', '現場盤點', ['custodian', 'collector', A]], ['#/inbox', '資料收件匣', ['custodian', 'collector', A]],
     ['#/evidence', '佐證文件庫', ['auditor'], 'noInbox'], ['#/workbooks', '活動數據收集表', ['auditor'], 'noInbox'], ['#/sources', '資料來源與追查', ['collector', A]]]],
   ['✅ 審核與定版', [

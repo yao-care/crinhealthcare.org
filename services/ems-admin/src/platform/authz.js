@@ -50,7 +50,7 @@ export const ACTION_LABELS = {
   'dataset.approve': '核准資料集', 'dataset.lock': '資料集定版', 'report.write': '建立與產製報告', 'report.review': '審查報告',
   'report.approve': '核准與封存報告', 'export.download': '下載匯出檔', 'dashboard.manage': '看板設定', 'config.write': '修改系統設定',
   'config.approve': '核准系統設定', 'user.manage': '帳號與權限管理', 'integration.write': '介接設定', 'audit.read': '查詢稽核日誌',
-  'org.write': '組織院區維護', 'summary.review': '覆核盤查總表', 'backup.run': '備份還原', 'validation.run': '執行檢核', 'task.write': '待辦與留言',
+  'org.write': '組織院區維護', 'summary.review': '邀請長官確認盤查數字', 'backup.run': '備份還原', 'validation.run': '執行檢核', 'task.write': '待辦與留言',
 };
 
 // ── 組織樹 ──

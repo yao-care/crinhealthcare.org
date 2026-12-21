@@ -1,4 +1,4 @@
-// 盤查總表：依院所習慣格式分頁的 Excel 匯出，逐頁覆核（同意／退回、覆核碼、資料變動後失效）
+// 盤查總表：依院所習慣格式分頁的 Excel 匯出；承辦邀請長官逐頁確認（只有被邀請的人能同意／退回、覆核碼、資料變動後失效）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -32,7 +32,7 @@ const a1 = users.bootstrapSysadmin({ username: 'admin1', displayName: '管理員
 const ctxOf = (id) => { q.run('UPDATE users SET must_change = 0 WHERE id = ?', id); return authz.contextFor({ uid: id }); };
 const sa1 = ctxOf(a1);
 const mk = (u, roles) => ctxOf(users.createUser(sa1, { username: u, displayName: u, password: 'Passw0rd123', grants: roles.map((role) => ({ role, scopeType: 'org', scopeId: org })) }).id);
-const col = mk('col', ['collector']); const fire = mk('fire', ['custodian']); const viewer = mk('mgr', ['manager']);
+const col = mk('col', ['collector']); const boss = mk('boss', ['manager']); const boss2 = mk('boss2', ['reviewer']); const staff = mk('staff', ['staff']);
 const item = (code) => q.get('SELECT id FROM inventory_items WHERE code = ?', code).id;
 
 const gas = A.createAsset(col, { orgId: org, itemId: item('OIL-VEH'), assetType: 'vehicle', name: '公務車 AMW-0936（汽油）', attrs: { fuel: 'gasoline' } }).id;
@@ -50,13 +50,13 @@ test('依 802 習慣格式分頁：汽油、柴油、公務車空調、空調設
   assert.ok(names.includes('18. 公務車空調') && names.includes('12. 空調設備－冷氣空調、冰水主機'));
   assert.equal(st.sheets.find((s) => s.name === '5. 公務車_汽油').records, 3);
   assert.equal(st.sheets.find((s) => s.name === '12. 空調設備－冷氣空調、冰水主機').rosterRows, 1);
-  assert.ok(st.canReview);
+  assert.ok(st.canInvite);
 
   const { buffer, filename } = S.summaryWorkbook(col, org, 2025);
   assert.match(filename, /114年盤查總表/);
   const wb = readWorkbook(buffer);
   const names2 = [...wb.sheets.keys()];
-  assert.equal(names2[0], '總表'); assert.equal(names2.at(-1), '覆核紀錄');
+  assert.equal(names2[0], '總表'); assert.equal(names2.at(-1), '確認紀錄');
   const text = JSON.stringify([...wb.sheets.get('總表').cells.values()]);
   assert.ok(text.includes('公務車 AMW-0936（汽油）'));
   assert.ok(text.includes('95.5'), '汽油全年合計 30+25.5+40');
@@ -66,34 +66,54 @@ test('依 802 習慣格式分頁：汽油、柴油、公務車空調、空調設
   assert.match(wb.files.get('xl/workbook.xml').toString(), /_xlnm.Print_Titles/);
 });
 
-test('覆核：同意記錄覆核碼；資料變動後變成需重新覆核；退回要寫理由；沒權限擋下', () => {
-  const s0 = S.summaryStatus(fire, org, 2025).sheets.find((s) => s.name === '5. 公務車_汽油');
-  assert.equal(s0.review, null);
-  S.reviewSheet(fire, org, { year: 2025, sheet: '5. 公務車_汽油', decision: 'approve', code: s0.code });
-  let s1 = S.summaryStatus(col, org, 2025).sheets.find((s) => s.name === '5. 公務車_汽油');
-  assert.equal(s1.review.decision, 'approve'); assert.equal(s1.review.stale, false);
+test('承辦邀請長官確認：只有被邀請的人能同意／退回；資料變動後需重新確認；長官只下載自己那幾頁', () => {
+  const ids = S.reviewerCandidates(col, org).map((u) => u.id);
+  assert.ok(ids.includes(boss.userId) && ids.includes(boss2.userId));
+  assert.ok(!ids.includes(col.userId), '不能邀請自己');
+  assert.ok(!ids.includes(staff.userId), '看不到盤點資料的帳號不能邀請');
+  assert.throws(() => S.inviteReview(boss, org, { year: 2025, sheets: ['5. 公務車_汽油'], reviewerIds: [boss2.userId] }), /forbidden/);
+  assert.throws(() => S.inviteReview(col, org, { year: 2025, sheets: ['5. 公務車_汽油'], reviewerIds: [staff.userId] }), /本院/);
 
-  // 覆核碼對不上（畫面載入後資料變了）→ 擋
-  assert.throws(() => S.reviewSheet(fire, org, { year: 2025, sheet: '6. 公務車_柴油', decision: 'approve', code: 'XXXXXXXX' }), /變動/);
+  const r = S.inviteReview(col, org, { year: 2025, sheets: ['5. 公務車_汽油', '6. 公務車_柴油'], reviewerIds: [boss.userId], note: '請 12/31 前確認' });
+  assert.equal(r.invited, 2);
+  assert.equal(S.inviteReview(col, org, { year: 2025, sheets: ['5. 公務車_汽油'], reviewerIds: [boss.userId] }).invited, 0, '重複邀請不再建');
+  assert.ok(q.get("SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'summary.invite'", boss.userId));
+  let st = S.summaryStatus(col, org, 2025).sheets.find((s) => s.name === '5. 公務車_汽油');
+  assert.equal(st.invites[0].reviewerName, 'boss'); assert.match(st.reviewText, /待 boss 確認/);
 
+  const mine = S.myInvites(boss);
+  assert.equal(mine.filter((x) => x.status === 'pending').length, 2);
+  const gasInv = mine.find((x) => x.sheet === '5. 公務車_汽油');
+  // 別人不能替長官按
+  assert.throws(() => S.reviewInvites(col, { ids: [gasInv.id], decision: 'approve' }), /被邀請的人/);
+  assert.throws(() => S.reviewInvites(boss, { ids: [gasInv.id], decision: 'approve', codes: { [gasInv.id]: 'XXXXXXXX' } }), /變動/);
+  S.reviewInvites(boss, { ids: [gasInv.id], decision: 'approve', codes: { [gasInv.id]: gasInv.code } });
+  st = S.summaryStatus(col, org, 2025).sheets.find((s) => s.name === '5. 公務車_汽油');
+  assert.equal(st.review.decision, 'approve'); assert.equal(st.review.by, 'boss'); assert.equal(st.invites.length, 0);
+  assert.ok(q.get("SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'summary.approved'", col.userId), '通知邀請的承辦');
+  assert.throws(() => S.reviewInvites(boss, { ids: [gasInv.id], decision: 'approve' }), /處理過/);
+
+  // 資料變動 → 需重新確認
   O.addObservation(col, { assetId: gas, metricCode: 'oil_consumption_l', periodStart: '2025-04-05', periodEnd: '2025-04-06', rawValue: 12 });
-  s1 = S.summaryStatus(col, org, 2025).sheets.find((s) => s.name === '5. 公務車_汽油');
-  assert.equal(s1.review.stale, true);
-  assert.match(s1.reviewText, /需重新覆核/);
+  st = S.summaryStatus(col, org, 2025).sheets.find((s) => s.name === '5. 公務車_汽油');
+  assert.equal(st.review.stale, true); assert.match(st.reviewText, /需重新確認/);
 
-  assert.throws(() => S.reviewSheet(fire, org, { year: 2025, sheet: '6. 公務車_柴油', decision: 'return' }), /哪裡不對/);
-  S.reviewSheet(fire, org, { year: 2025, sheet: '6. 公務車_柴油', decision: 'return', note: '少一張加油單' });
+  // 退回要寫理由
+  const dslInv = S.myInvites(boss).find((x) => x.sheet === '6. 公務車_柴油' && x.status === 'pending');
+  assert.throws(() => S.reviewInvites(boss, { ids: [dslInv.id], decision: 'return' }), /哪裡不對/);
+  S.reviewInvites(boss, { ids: [dslInv.id], decision: 'return', note: '少一張加油單' });
   assert.equal(S.summaryStatus(col, org, 2025).sheets.find((s) => s.name === '6. 公務車_柴油').review.decision, 'return');
+  assert.ok(q.get("SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'summary.returned'", col.userId));
 
-  assert.throws(() => S.reviewSheet(viewer, org, { year: 2025, sheet: '*', decision: 'approve' }), /forbidden|權限/);
-  assert.equal(S.summaryStatus(viewer, org, 2025).canReview, false);
+  // 取消邀請
+  S.inviteReview(col, org, { year: 2025, sheets: ['6. 公務車_柴油'], reviewerIds: [boss2.userId] });
+  const inv2 = S.summaryStatus(col, org, 2025).sheets.find((s) => s.name === '6. 公務車_柴油').invites[0];
+  S.cancelInvite(col, inv2.id);
+  assert.equal(S.myInvites(boss2).length, 0);
 
-  // 全部同意：只處理還沒同意的頁
-  const st = S.summaryStatus(col, org, 2025);
-  const pending = st.sheets.filter((s) => (s.records || s.rosterRows) && !(s.review && !s.review.stale && s.review.decision === 'approve'));
-  const r = S.reviewSheet(col, org, { year: 2025, sheet: '*', decision: 'approve', codes: Object.fromEntries(pending.map((s) => [s.name, s.code])) });
-  assert.equal(r.sheets.length, pending.length);
-  assert.ok(S.summaryStatus(col, org, 2025).sheets.filter((s) => s.records || s.rosterRows).every((s) => s.review.decision === 'approve' && !s.review.stale));
-  assert.throws(() => S.reviewSheet(col, org, { year: 2025, sheet: '*', decision: 'approve' }), /沒有待覆核/);
-  assert.ok(q.get("SELECT COUNT(*) n FROM audit_events WHERE action = 'summary.approve'").n >= 2);
+  // 長官只下載自己那幾頁
+  const { buffer } = S.summaryWorkbook(boss, org, 2025, { sheets: ['5. 公務車_汽油'] });
+  const names = [...readWorkbook(buffer).sheets.keys()];
+  assert.deepEqual(names, ['總表', '5. 公務車_汽油', '確認紀錄']);
+  assert.ok(q.get("SELECT COUNT(*) n FROM audit_events WHERE action IN ('summary.approve','summary.return','summary.invite')").n >= 3);
 });

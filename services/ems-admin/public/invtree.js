@@ -866,58 +866,66 @@
   }
 
   // ── 申報與報告（原「申報與報告」）：模板清單與本院報告案件；產出、送審、匯出在平台 ──
-  // 盤查總表：一次下載所有盤查活動數據（Excel，照該院習慣的工作簿頁籤），印出來給各承辦核對；核對無誤逐頁〔同意〕或整份〔全部同意〕
+  // 盤查總表：一次下載所有盤查活動數據（Excel，照該院習慣的工作簿頁籤），印出來核對；
+  // 承辦勾選頁 →〔邀請確認〕指定負責的長官，長官在平台「數字確認」下載自己那幾頁、按同意或退回
   let SUM_YEAR = null;
   async function renderSummary(root) {
     const { main, side } = layout(root);
     main.append(el('p', { class: 'muted', text: '載入中…' }));
     const d = await call(`/api/v1/orgs/${ORG.id}/ghg-summary${SUM_YEAR ? `?year=${SUM_YEAR}` : ''}`);
+    const people = d.canInvite ? await call(`/api/v1/orgs/${ORG.id}/ghg-summary/reviewers`).catch(() => []) : [];
     main.textContent = '';
     const ysel = el('select', { 'aria-label': '年度' });
     for (const y of d.years) ysel.append(el('option', { value: String(y), text: `${y - 1911} 年（${y}）`, selected: y === d.year }));
     ysel.addEventListener('change', () => { SUM_YEAR = Number(ysel.value); renderSummary(root); });
-    main.append(el('div', { class: 'i-head' }, [el('h2', { text: '盤查總表下載與覆核' }), ysel]));
+    main.append(el('div', { class: 'i-head' }, [el('h2', { text: '盤查總表下載與數字確認' }), ysel]));
     const dl = el('a', { class: 'i-btnlink primary', href: `/api/v1/orgs/${ORG.id}/ghg-summary.xlsx?year=${d.year}`, download: '', text: `下載 ${d.year - 1911} 年盤查總表（Excel）` });
-    main.append(el('div', { class: 'tv-uact' }, [dl, el('span', { class: 'muted', text: `明細依「${d.format}」頁籤排列；第一頁是總表（逐月＋全年合計），最後一頁是覆核紀錄。` })]));
-    main.append(el('p', { class: 'note', text: '印出來給各承辦核對。紙本每頁上方的覆核碼要跟下表一致，才是同一份資料。核對無誤按〔同意〕；有錯按〔退回〕寫明哪裡不對，會通知登錄資料的同仁。同意只記錄核對結果，不會改動數值；之後資料若有變動，狀態會自動變成「需重新覆核」。' }));
+    main.append(el('div', { class: 'tv-uact' }, [dl, el('span', { class: 'muted', text: `明細依「${d.format}」頁籤排列；第一頁是總表（逐月＋全年合計），最後一頁是確認紀錄。` })]));
+    main.append(el('p', { class: 'note', text: '勾選要確認的頁，選負責的長官按〔邀請確認〕。長官會收到通知，在平台的「數字確認」下載自己那幾頁核對後按同意或退回，結果會通知你。紙本每頁上方的覆核碼要跟下表一致，才是同一份資料；同意後資料若有變動，會自動變成「需重新確認」。' }));
     const pill = (s) => {
       const r = s.review;
-      const cls = !r ? '' : r.stale ? 'warn' : r.decision === 'approve' ? 'ok' : 'err';
-      return el('span', { class: `i-pill ${cls}`, text: !r ? '未覆核' : r.stale ? '需重新覆核' : r.decision === 'approve' ? '已同意' : '退回' });
+      if (!r) return el('span', { class: `i-pill ${s.invites.length ? 'warn' : ''}`, text: s.invites.length ? '待確認' : '未邀請' });
+      const cls = r.stale ? 'warn' : r.decision === 'approve' ? 'ok' : 'err';
+      return el('span', { class: `i-pill ${cls}`, text: r.stale ? '需重新確認' : r.decision === 'approve' ? '已同意' : '退回' });
     };
-    const review = async (s, decision) => {
-      let note = '';
-      if (decision === 'return') {
-        const t = el('textarea', { rows: 3, placeholder: '例：3 月加油單少一張 25 公升' });
-        if (!(await confirmModal({ title: `退回「${s.name}」`, node: el('div', {}, [field('哪裡不對（必填）', t)]), okText: '退回', danger: true }))) return;
-        note = t.value.trim(); if (!note) { toast('請寫明哪裡不對', 'err'); return; }
-      }
-      await post(`/api/v1/orgs/${ORG.id}/ghg-summary/review`, { year: d.year, sheet: s.name, decision, note, code: s.code });
-      toast(decision === 'approve' ? `已同意「${s.name}」` : `已退回「${s.name}」`, 'ok');
-      renderSummary(root);
-    };
+    const checks = new Map();
     const t = el('table', { class: 'tv-table' });
-    t.append(el('thead', {}, el('tr', {}, ['頁籤', '有資料的標的', '筆數', '覆核碼', '覆核狀態', ''].map((h) => el('th', { text: h })))));
+    t.append(el('thead', {}, el('tr', {}, [d.canInvite ? '選' : null, '頁籤', '有資料的標的', '筆數', '覆核碼', '確認狀態'].filter((h) => h !== null).map((h) => el('th', { text: h })))));
     const tb = el('tbody');
     for (const s of d.sheets) {
+      const has = s.records || s.rosterRows;
       const n = s.records + (s.rosterRows ? `（另清冊 ${s.rosterRows} 列）` : '');
-      const by = s.review ? `${s.review.by}・${s.review.at.slice(0, 16).replace('T', ' ')}${s.review.note ? `：${s.review.note}` : ''}` : '';
-      const act = el('td', {});
-      if (d.canReview && (s.records || s.rosterRows)) act.append(el('div', { class: 'tv-uact' }, [btn('同意', () => review(s, 'approve')), btn('退回', () => review(s, 'return'), 'danger')]));
-      tb.append(el('tr', {}, [el('td', { text: s.name }), el('td', { class: 'num', text: `${s.assetsWithData} / ${s.assets}` }), el('td', { class: 'num', text: String(n) }),
-        el('td', { text: s.code }), el('td', {}, [pill(s), by ? el('div', { class: 'muted', text: by }) : null]), act]));
+      const st = el('td', {}, [pill(s)]);
+      if (s.review) st.append(el('div', { class: 'muted', text: `${s.review.by}・${s.review.at.slice(0, 16).replace('T', ' ')}${s.review.note ? `：${s.review.note}` : ''}` }));
+      for (const x of s.invites) {
+        const line = el('div', { class: 'muted' }, [el('span', { text: `待 ${x.reviewerName} 確認（${x.by} ${x.at.slice(5, 10)} 邀請）` })]);
+        if (d.canInvite) line.append(' ', btn('取消', async () => { await post(`/api/v1/summary-invites/${x.id}/cancel`, {}); toast('已取消邀請', 'ok'); renderSummary(root); }, 'link'));
+        st.append(line);
+      }
+      const cells = [];
+      if (d.canInvite) { const c = el('input', { type: 'checkbox', disabled: !has, 'aria-label': `選取 ${s.name}` }); if (has) checks.set(s.name, c); cells.push(el('td', {}, c)); }
+      cells.push(el('td', { text: s.name }), el('td', { class: 'num', text: `${s.assetsWithData} / ${s.assets}` }), el('td', { class: 'num', text: String(n) }), el('td', { text: s.code }), st);
+      tb.append(el('tr', {}, cells));
     }
     t.append(tb);
     main.append(el('div', { class: 'tv-scroll' }, t));
-    const pending = d.sheets.filter((s) => (s.records || s.rosterRows) && (!s.review || s.review.stale || s.review.decision !== 'approve'));
-    if (d.canReview && pending.length) {
-      main.append(el('div', { class: 'tv-uact' }, [btn(`整份確認無誤，全部同意（${pending.length} 頁）`, async () => {
-        if (!(await confirmModal({ title: `${d.year - 1911} 年盤查總表全部同意？`, body: `會把還沒同意的 ${pending.length} 頁一次記為「已同意」（以目前的覆核碼為準）。`, okText: '全部同意' }))) return;
-        await post(`/api/v1/orgs/${ORG.id}/ghg-summary/review`, { year: d.year, sheet: '*', decision: 'approve', codes: Object.fromEntries(pending.map((s) => [s.name, s.code])) });
-        toast('已全部同意', 'ok'); renderSummary(root);
-      }, 'primary')]));
+    if (d.canInvite) {
+      if (!people.length) main.append(el('p', { class: 'note', text: '本院還沒有其他同仁的帳號可以邀請。請院所管理者在「帳號與權限」替長官開帳號（給「管理者」或「資料審核者」角色即可）。' }));
+      else {
+        const box = el('div', { class: 'tv-uact' });
+        const who = people.map((p) => { const c = el('input', { type: 'checkbox', value: p.id }); box.append(el('label', {}, [c, ` ${p.name}${p.unit ? `（${p.unit}）` : ''}`])); return c; });
+        const msg = el('input', { placeholder: '留言（選填），例：請於 12/31 前確認' });
+        const allBtn = btn('全選有資料的頁', () => { for (const c of checks.values()) c.checked = true; });
+        main.append(el('h3', { class: 'i-h3', text: '邀請長官確認' }), el('div', { class: 'tv-uact' }, [allBtn]), box, el('div', { class: 'tv-uact' }, [msg, btn('邀請確認', async () => {
+          const sheets = [...checks].filter(([, c]) => c.checked).map(([n]) => n);
+          const reviewerIds = who.filter((c) => c.checked).map((c) => c.value);
+          if (!sheets.length) { toast('請先勾選要確認的頁', 'err'); return; }
+          if (!reviewerIds.length) { toast('請選擇要邀請的長官', 'err'); return; }
+          const r = await post(`/api/v1/orgs/${ORG.id}/ghg-summary/invite`, { year: d.year, sheets, reviewerIds, note: msg.value.trim() });
+          toast(r.invited ? `已邀請（${r.invited} 筆）` : '這些頁已經邀請過了', 'ok'); renderSummary(root);
+        }, 'primary')]));
+      }
     }
-    if (!d.canReview) main.append(el('p', { class: 'muted', text: '你的帳號可以下載總表，但沒有覆核權限。' }));
     renderSide(side);
   }
 

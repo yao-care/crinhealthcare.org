@@ -553,6 +553,17 @@ const MIGRATIONS = [
   );
   CREATE INDEX summary_reviews_org ON summary_reviews(org_id, year);
   `,
+  // 13：盤查數字確認改成「承辦邀請負責長官確認」：邀請一人一頁一筆，只有被邀請的人能同意／退回
+  `
+  CREATE TABLE summary_review_requests (
+    id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organizations(id), year INTEGER NOT NULL, sheet_name TEXT NOT NULL,
+    data_hash TEXT NOT NULL, requested_by TEXT NOT NULL REFERENCES users(id), requested_by_name TEXT, reviewer TEXT NOT NULL REFERENCES users(id), reviewer_name TEXT,
+    note TEXT, status TEXT NOT NULL CHECK (status IN ('pending','approved','returned','cancelled')), created_at TEXT NOT NULL,
+    decided_at TEXT, decision_note TEXT, review_id TEXT REFERENCES summary_reviews(id)
+  );
+  CREATE INDEX summary_review_requests_reviewer ON summary_review_requests(reviewer, status);
+  CREATE INDEX summary_review_requests_org ON summary_review_requests(org_id, year, status);
+  `,
 ];
 
 let db = null;

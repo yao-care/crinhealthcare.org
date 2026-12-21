@@ -1,20 +1,22 @@
-// 盤查總表：一次下載某院某年度所有盤查活動數據（Excel），印出來給院內各承辦核對；核對無誤在平台按〔同意〕。
+// 盤查總表：一次下載某院某年度所有盤查活動數據（Excel），印出來核對數字。
 //
 // 活頁簿：
 //   總表      每個標的 × 指標（× 資料來源）一列，1～12 月＋跨月＋全年合計
 //   明細頁    照該院習慣的盤查工作簿頁籤（summary-formats.js）排，每筆原始紀錄一列，標的小計；頁尾簽名欄
-//   覆核紀錄  每一頁的覆核碼、狀態、覆核人、時間、意見
+//   確認紀錄  每一頁的覆核碼、邀請了誰、確認狀態、確認人、時間、意見
 //
-// 覆核：以「頁」為單位（各承辦管各自的頁）。覆核碼＝該頁所有紀錄（id、版本、值）的雜湊前 8 碼，
-// 印出來的紙本與畫面上的覆核碼一致才是同一份資料；同意後資料又變動，狀態自動變成「資料已變動，需重新覆核」。
-// 覆核只記錄核對結果，不改任何數值，也不取代採用值裁決流程。
+// 確認流程（以「頁」為單位）：承辦挑頁 →〔邀請確認〕指定負責的長官（院內帳號）→ 長官收到通知，在「數字確認」下載自己那幾頁核對
+// →〔同意〕或〔退回〕（退回要寫哪裡不對，通知邀請的承辦）。只有被邀請的人能按；承辦自己不能替長官同意。
+// 覆核碼＝該頁所有紀錄（id、版本、值）的雜湊前 8 碼，紙本與畫面上的覆核碼一致才是同一份資料；
+// 同意後資料又變動，狀態自動變成「資料已變動，需重新確認」。確認只記錄結果，不改任何數值，也不取代採用值裁決流程。
 import { q, insert, newId, nowIso, audit, sha256 } from './db.js';
 import { assertCan, can } from './authz.js';
 import { bad, conflict, notFound, j, round, exclusiveEndToInclusive, parseDate } from './util.js';
 import { buildWorkbook } from '../xlsx.js';
 import { TABS, tabOf } from './ghg-sheets.js';
 import { FORMATS, matches } from './summary-formats.js';
-import { notifyRole } from './collab.js';
+import { notify } from './collab.js';
+import { orgsFor } from './authz.js';
 import { rosterFor } from './collect-workbook.js';
 
 const STATE_ZH = { measured: '實測', estimated: '推估', calculated: '計算', missing: '缺漏', zero: '零', unknown: '未知', not_applicable: '不適用' };
@@ -81,6 +83,7 @@ function build(ctx, orgId, year) {
   for (const o of obs) { if (!byAsset.has(o.asset_id)) byAsset.set(o.asset_id, []); byAsset.get(o.asset_id).push(o); }
   const { label, sheets } = assignSheets(org, assets);
   const reviews = latestReviews(orgId, Y);
+  const invites = pendingInvites(orgId, Y);
   const out = sheets.map((s) => {
     const list = s.assets.flatMap((a) => byAsset.get(a.id) || []);
     const rosters = s.assets.map((a) => rosterOf(a, Y)).filter(Boolean);
@@ -88,7 +91,8 @@ function build(ctx, orgId, year) {
     const r = reviews.get(s.name) || null;
     return { name: s.name, assets: s.assets, obs: list, code, rosterRows: rosters.reduce((t, r) => t + r.rows.length, 0),
       assetsWithData: s.assets.filter((a) => byAsset.has(a.id) || rosterOf(a, Y)).length,
-      review: r ? { decision: r.decision, by: r.reviewer_name, at: r.at, note: r.note, code: r.data_hash, stale: r.data_hash !== code } : null };
+      review: r ? { decision: r.decision, by: r.reviewer_name, at: r.at, note: r.note, code: r.data_hash, stale: r.data_hash !== code } : null,
+      invites: invites.filter((x) => x.sheet_name === s.name).map((x) => ({ id: x.id, reviewer: x.reviewer, reviewerName: x.reviewer_name, by: x.requested_by_name, at: x.created_at, note: x.note })) };
   });
   return { org, year: Y, years: [...new Set([Y, ...ys])].sort((a, b) => b - a), format: label, sheets: out, byAsset, roster: (a) => rosterOf(a, Y) };
 }
@@ -98,46 +102,127 @@ function latestReviews(orgId, year) {
   for (const r of q.all('SELECT * FROM summary_reviews WHERE org_id = ? AND year = ? ORDER BY at', orgId, year)) m.set(r.sheet_name, r);
   return m;
 }
+const pendingInvites = (orgId, year) => q.all("SELECT * FROM summary_review_requests WHERE org_id = ? AND year = ? AND status = 'pending' ORDER BY created_at", orgId, year);
 
-const reviewText = (r) => {
-  if (!r) return '未覆核';
+const reviewText = (s) => {
+  const r = s.review; const wait = (s.invites || []).map((x) => x.reviewerName);
+  const waiting = wait.length ? `待 ${wait.join('、')} 確認` : '';
+  if (!r) return waiting || '未邀請確認';
   const who = `${r.by}，${r.at.slice(0, 16).replace('T', ' ')}`;
-  if (r.stale) return `資料已變動，需重新覆核（原${r.decision === 'approve' ? '同意' : '退回'}：${who}）`;
-  return r.decision === 'approve' ? `已同意（${who}）` : `退回（${who}）：${r.note || ''}`;
+  const last = r.stale ? `資料已變動，需重新確認（原${r.decision === 'approve' ? '同意' : '退回'}：${who}）` : r.decision === 'approve' ? `已同意（${who}）` : `退回（${who}）：${r.note || ''}`;
+  return [last, waiting].filter(Boolean).join('；');
 };
+const userName = (id) => q.get('SELECT display_name FROM users WHERE id = ?', id)?.display_name || id;
 
-// ── 畫面：各頁筆數與覆核狀態 ──
+// ── 承辦畫面：各頁筆數、覆核碼、邀請與確認狀態 ──
 export function summaryStatus(ctx, orgId, year) {
   const b = build(ctx, orgId, year);
-  return { year: b.year, years: b.years, format: b.format, canReview: can(ctx, 'summary.review', orgId),
+  return { year: b.year, years: b.years, format: b.format, canInvite: can(ctx, 'summary.review', orgId),
     sheets: b.sheets.map((s) => ({ name: s.name, assets: s.assets.length, assetsWithData: s.assetsWithData, records: s.obs.length, rosterRows: s.rosterRows, code: s.code,
-      review: s.review, reviewText: reviewText(s.review) })) };
+      review: s.review, invites: s.invites, reviewText: reviewText(s) })) };
 }
 
-// ── 覆核：同意／退回 ──
-export function reviewSheet(ctx, orgId, { year, sheet, decision, note, code, codes } = {}) {
+// 可以邀請的人：本院有帳號、看得到盤點資料的同仁（不含自己、不含全平台系統管理員）
+export function reviewerCandidates(ctx, orgId) {
   assertCan(ctx, 'summary.review', orgId);
+  const rows = q.all(`SELECT DISTINCT u.id, u.display_name, u.unit, g.role FROM users u JOIN grants g ON g.user_id = u.id
+    WHERE u.status = 'active' AND g.revoked_at IS NULL AND g.scope_type = 'org' AND g.role <> 'sysadmin' ORDER BY u.display_name`);
+  const by = new Map();
+  for (const r of rows) {
+    if (r.id === ctx.userId) continue;
+    const c = { userId: r.id, grants: q.all('SELECT * FROM grants WHERE user_id = ? AND revoked_at IS NULL', r.id) };
+    if (!orgsFor(c, 'view.internal').includes(orgId)) continue;
+    if (!by.has(r.id)) by.set(r.id, { id: r.id, name: r.display_name, unit: r.unit || '', roles: [] });
+    by.get(r.id).roles.push(r.role);
+  }
+  return [...by.values()];
+}
+
+// ── 承辦：邀請長官確認（sheets：頁名陣列；reviewerIds：被邀請的人）──
+export function inviteReview(ctx, orgId, { year, sheets, reviewerIds, note } = {}) {
+  assertCan(ctx, 'summary.review', orgId);
+  const b = build(ctx, orgId, year);
+  const want = Array.isArray(sheets) ? sheets : [];
+  const picked = b.sheets.filter((s) => want.includes(s.name));
+  if (!picked.length) throw bad('請勾選要確認的頁');
+  const empty = picked.filter((s) => !s.obs.length && !s.rosterRows);
+  if (empty.length) throw bad(`${empty.map((s) => `「${s.name}」`).join('')}這一年沒有資料，不用確認`);
+  const allowed = new Map(reviewerCandidates(ctx, orgId).map((u) => [u.id, u]));
+  const ids = [...new Set(Array.isArray(reviewerIds) ? reviewerIds : [])];
+  if (!ids.length) throw bad('請選擇要邀請的長官');
+  const notOk = ids.filter((id) => !allowed.has(id));
+  if (notOk.length) throw bad('被邀請的人必須是本院、看得到盤點資料的帳號');
+  const me = userName(ctx.userId); const t = nowIso(); const out = [];
+  for (const rid of ids) {
+    for (const s of picked) {
+      if (q.get("SELECT 1 FROM summary_review_requests WHERE org_id = ? AND year = ? AND sheet_name = ? AND reviewer = ? AND status = 'pending'", orgId, b.year, s.name, rid)) continue;
+      const id = newId('srq');
+      insert('summary_review_requests', { id, org_id: orgId, year: b.year, sheet_name: s.name, data_hash: s.code, requested_by: ctx.userId, requested_by_name: me,
+        reviewer: rid, reviewer_name: allowed.get(rid).name, note: String(note || '').trim() || null, status: 'pending', created_at: t });
+      out.push({ id, sheet: s.name, reviewer: allowed.get(rid).name });
+    }
+    const mine = out.filter((x) => x.reviewer === allowed.get(rid).name);
+    if (mine.length) notify(rid, 'summary.invite', `請確認 ${b.org.name} ${roc(b.year)} 年盤查數字（${mine.length} 頁）`,
+      `${me} 邀請你確認：${mine.map((x) => x.sheet).join('、')}${note ? `。${String(note).trim()}` : ''}`, '#/confirm');
+  }
+  audit({ actor: ctx.userId, actorName: ctx.name, orgId, action: 'summary.invite', targetType: 'org', targetId: orgId, after: { year: b.year, invites: out } });
+  return { year: b.year, invited: out.length };
+}
+
+export function cancelInvite(ctx, id) {
+  const x = q.get('SELECT * FROM summary_review_requests WHERE id = ?', id); if (!x) throw notFound('邀請');
+  assertCan(ctx, 'summary.review', x.org_id);
+  if (x.status !== 'pending') throw conflict('這個邀請已經處理過了');
+  q.run("UPDATE summary_review_requests SET status = 'cancelled', decided_at = ? WHERE id = ?", nowIso(), id);
+  audit({ actor: ctx.userId, actorName: ctx.name, orgId: x.org_id, action: 'summary.invite_cancel', targetType: 'summary_review_request', targetId: id });
+  return { ok: true };
+}
+
+// ── 長官：「數字確認」清單（待確認在前，已處理的列最近 50 筆）──
+export function myInvites(ctx) {
+  const rows = q.all(`SELECT r.*, o.name AS org_name FROM summary_review_requests r JOIN organizations o ON o.id = r.org_id
+    WHERE r.reviewer = ? AND r.status <> 'cancelled' ORDER BY (r.status = 'pending') DESC, r.created_at DESC LIMIT 200`, ctx.userId);
+  const cache = new Map();
+  const cur = (orgId, year) => { const k = `${orgId}|${year}`; if (!cache.has(k)) cache.set(k, build(ctx, orgId, year)); return cache.get(k); };
+  const out = [];
+  for (const r of rows) {
+    if (r.status !== 'pending' && out.filter((x) => x.status !== 'pending').length >= 50) continue;
+    let code = null; let records = null;
+    if (r.status === 'pending') { try { const s = cur(r.org_id, r.year).sheets.find((x) => x.name === r.sheet_name); code = s?.code || null; records = s ? s.obs.length + s.rosterRows : 0; } catch { continue; } }
+    out.push({ id: r.id, orgId: r.org_id, orgName: r.org_name, year: r.year, sheet: r.sheet_name, by: r.requested_by_name, at: r.created_at, note: r.note, status: r.status,
+      code, records, decidedAt: r.decided_at, decisionNote: r.decision_note });
+  }
+  return out;
+}
+
+// ── 長官：同意／退回（ids：自己被邀請的項目；codes：{ id: 畫面上的覆核碼 }）──
+export function reviewInvites(ctx, { ids, decision, note, codes } = {}) {
   if (!['approve', 'return'].includes(decision)) throw bad('decision 須為 approve 或 return');
   if (decision === 'return' && !String(note || '').trim()) throw bad('退回請寫明哪裡不對');
-  const b = build(ctx, orgId, year);
-  // sheet＝'*'：整份同意，只處理還沒同意（或同意後資料變動）的頁；codes＝{ 頁名: 畫面上的覆核碼 }
-  const done = (s) => s.review && !s.review.stale && s.review.decision === 'approve';
-  const sheets = sheet === '*' ? b.sheets.filter((s) => (s.obs.length || s.rosterRows) && !(decision === 'approve' && done(s))) : b.sheets.filter((s) => s.name === sheet);
-  if (!sheets.length) throw sheet === '*' ? conflict('沒有待覆核的頁') : notFound('頁籤');
-  const want = sheet === '*' ? codes || {} : code ? { [sheet]: code } : {};
-  const changed = sheets.filter((s) => want[s.name] && String(want[s.name]).toUpperCase() !== s.code);
-  if (changed.length) throw conflict(`${changed.map((s) => `「${s.name}」`).join('')}的資料在你載入後有變動，請重新整理並下載核對`);
-  const user = q.get('SELECT display_name FROM users WHERE id = ?', ctx.userId);
-  const t = nowIso();
-  for (const s of sheets) {
+  const list = [...new Set(Array.isArray(ids) ? ids : [ids])].filter(Boolean).map((id) => q.get('SELECT * FROM summary_review_requests WHERE id = ?', id));
+  if (!list.length || list.some((x) => !x)) throw notFound('邀請');
+  if (list.some((x) => x.reviewer !== ctx.userId)) throw conflict('只有被邀請的人可以確認');
+  if (list.some((x) => x.status !== 'pending')) throw conflict('有項目已經處理過了，請重新整理');
+  const cache = new Map();
+  const cur = (x) => { const k = `${x.org_id}|${x.year}`; if (!cache.has(k)) cache.set(k, build(ctx, x.org_id, x.year)); return cache.get(k).sheets.find((s) => s.name === x.sheet_name); };
+  const changed = list.filter((x) => codes?.[x.id] && String(codes[x.id]).toUpperCase() !== cur(x)?.code);
+  if (changed.length) throw conflict(`${changed.map((x) => `「${x.sheet_name}」`).join('')}的資料在你載入後有變動，請重新整理並下載核對`);
+  const me = userName(ctx.userId); const t = nowIso(); const n = String(note || '').trim() || null;
+  for (const x of list) {
+    const s = cur(x); if (!s) throw notFound(`頁籤「${x.sheet_name}」`);
     const id = newId('srv');
-    insert('summary_reviews', { id, org_id: orgId, year: b.year, sheet_name: s.name, data_hash: s.code, records: s.obs.length, decision, note: String(note || '').trim() || null,
-      reviewer: ctx.userId, reviewer_name: user?.display_name || ctx.name || ctx.userId, at: t });
-    audit({ actor: ctx.userId, actorName: ctx.name, orgId, action: decision === 'approve' ? 'summary.approve' : 'summary.return', targetType: 'summary_review', targetId: id,
-      after: { year: b.year, sheet: s.name, code: s.code, records: s.obs.length, note: note || null } });
+    insert('summary_reviews', { id, org_id: x.org_id, year: x.year, sheet_name: x.sheet_name, data_hash: s.code, records: s.obs.length + s.rosterRows, decision, note: n,
+      reviewer: ctx.userId, reviewer_name: me, at: t });
+    q.run('UPDATE summary_review_requests SET status = ?, decided_at = ?, decision_note = ?, review_id = ? WHERE id = ?', decision === 'approve' ? 'approved' : 'returned', t, n, id, x.id);
+    audit({ actor: ctx.userId, actorName: ctx.name, orgId: x.org_id, action: decision === 'approve' ? 'summary.approve' : 'summary.return', targetType: 'summary_review', targetId: id,
+      after: { year: x.year, sheet: x.sheet_name, code: s.code, request: x.id, note: n } });
   }
-  if (decision === 'return') notifyRole(orgId, 'obs.write', 'summary.returned', `盤查總表退回：${roc(b.year)} 年 ${sheets.map((s) => s.name).join('、')}`, String(note).trim(), '#/inventory', ctx.userId);
-  return { year: b.year, sheets: sheets.map((s) => ({ name: s.name, code: s.code, decision })) };
+  // 通知邀請的承辦（同一位承辦合併一則）
+  const byReq = new Map();
+  for (const x of list) { if (!byReq.has(x.requested_by)) byReq.set(x.requested_by, []); byReq.get(x.requested_by).push(x); }
+  for (const [uid, xs] of byReq) notify(uid, decision === 'approve' ? 'summary.approved' : 'summary.returned',
+    `${me}${decision === 'approve' ? '已同意' : '退回'}盤查數字：${xs.map((x) => x.sheet_name).join('、')}`, n || '', '#/inventory?sec=tree:summary');
+  return { decided: list.length, decision };
 }
 
 // ── Excel ──
@@ -148,16 +233,18 @@ const monthOf = (o) => {
   return span <= 32 ? Number(o.period_start.slice(5, 7)) : null;
 };
 
-export function summaryWorkbook(ctx, orgId, year) {
+// sheets：只匯出這幾頁（長官下載自己被邀請確認的頁）；不給＝整本
+export function summaryWorkbook(ctx, orgId, year, { sheets } = {}) {
   const b = build(ctx, orgId, year);
+  if (sheets?.length) { b.sheets = b.sheets.filter((s) => sheets.includes(s.name)); if (!b.sheets.length) throw notFound('頁籤'); }
   const now = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
   const head = `${b.org.name} ${roc(b.year)} 年（${b.year}）`;
-  const sign = [C('承辦人：＿＿＿＿＿＿＿＿　　覆核人：＿＿＿＿＿＿＿＿　　日期：＿＿＿＿＿＿＿＿', 'bold')];
+  const sign = [C('承辦人：＿＿＿＿＿＿＿＿　　確認長官：＿＿＿＿＿＿＿＿　　日期：＿＿＿＿＿＿＿＿', 'bold')];
   const out = [];
 
   // 總表
   const rows = [[C(`${head}溫室氣體盤查活動數據總表`, 'title')],
-    [C(`匯出 ${now}｜明細依「${b.format}」頁籤排列｜每頁右上的覆核碼與平台畫面一致才是同一份資料`, 'note')], []];
+    [C(`匯出 ${now}｜明細依「${b.format}」頁籤排列｜每頁上方的覆核碼與平台畫面一致才是同一份資料`, 'note')], []];
   const H = ['頁籤', '項目', '指標', '單位', ...Array.from({ length: 12 }, (_, i) => `${i + 1}月`), '跨月／年度', '全年合計', '筆數', '說明'];
   rows.push(H.map((h) => C(h, 'head')));
   for (const s of b.sheets) for (const a of s.assets) {
@@ -186,7 +273,7 @@ export function summaryWorkbook(ctx, orgId, year) {
   // 明細頁
   for (const s of b.sheets) {
     const r = [[C(`${head}｜${s.name}`, 'title')],
-      [C(`匯出 ${now}｜覆核碼 ${s.code}｜${reviewText(s.review)}`, 'note')], []];
+      [C(`匯出 ${now}｜覆核碼 ${s.code}｜${reviewText(s)}`, 'note')], []];
     const rosters = [];
     r.push(['項目', '期間起', '期間迄', '指標', '數值', '單位', '性質', '資料來源', '佐證', '備註', '檢核'].map((h) => C(h, 'head')));
     for (const a of s.assets) {
@@ -212,13 +299,13 @@ export function summaryWorkbook(ctx, orgId, year) {
     out.push({ name: s.name, rows: r, cols: [28, 11, 11, 16, 13, 8, 7, 18, 30, 24, 7], print: { landscape: true, titleRows: 4, freeze: 4 } });
   }
 
-  // 覆核紀錄
-  const rv = [[C(`${head}盤查總表覆核紀錄`, 'title')], [C(`匯出 ${now}`, 'note')], [],
-    ['頁籤', '標的數', '筆數', '覆核碼', '覆核狀態', '覆核人', '時間', '意見'].map((h) => C(h, 'head'))];
-  for (const s of b.sheets) rv.push([C(s.name), N(s.assets.length), N(s.obs.length + s.rosterRows), C(s.code),
-    C(!s.review ? '未覆核' : s.review.stale ? '資料已變動，需重新覆核' : s.review.decision === 'approve' ? '已同意' : '退回'),
+  // 確認紀錄
+  const rv = [[C(`${head}盤查數字確認紀錄`, 'title')], [C(`匯出 ${now}`, 'note')], [],
+    ['頁籤', '標的數', '筆數', '覆核碼', '待確認（已邀請）', '確認狀態', '確認人', '時間', '意見'].map((h) => C(h, 'head'))];
+  for (const s of b.sheets) rv.push([C(s.name), N(s.assets.length), N(s.obs.length + s.rosterRows), C(s.code), C(s.invites.map((x) => x.reviewerName).join('、')),
+    C(!s.review ? '未確認' : s.review.stale ? '資料已變動，需重新確認' : s.review.decision === 'approve' ? '已同意' : '退回'),
     C(s.review?.by || ''), C(s.review ? s.review.at.slice(0, 16).replace('T', ' ') : ''), C(s.review?.note || '')]);
-  out.push({ name: '覆核紀錄', rows: rv, cols: [30, 8, 8, 11, 22, 14, 17, 30], print: { landscape: true, titleRows: 4 } });
+  out.push({ name: '確認紀錄', rows: rv, cols: [30, 8, 8, 11, 18, 20, 14, 17, 30], print: { landscape: true, titleRows: 4 } });
 
   audit({ actor: ctx.userId, actorName: ctx.name, orgId, action: 'summary.export', targetType: 'org', targetId: orgId, after: { year: b.year, sheets: b.sheets.map((s) => [s.name, s.code]) } });
   const { buffer } = buildWorkbook(out);
