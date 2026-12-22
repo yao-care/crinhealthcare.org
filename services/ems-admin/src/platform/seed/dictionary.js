@@ -349,8 +349,8 @@ for (const t of ['chiller', 'cooling_tower', 'pump', 'ahu', 'fan', 'elevator', '
 for (const t of ['split_ac', 'window_ac', 'water_dispenser', 'refrigerator', 'dryer', 'vehicle_ac']) ASSET_ATTRS[t] = [...EQUIP_COMMON, ...MOENV_ADV];
 for (const t of ['gas_meter', 'lpg_cylinder', 'lpg_tank', 'forklift', 'machinery', 'gcb', 'gas_cylinder', 'gas_supply', 'fire_extinguisher', 'septic_tank', 'supply_contract']) ASSET_ATTRS[t] = ASSET_ATTRS[t] || MOENV_ADV;
 ASSET_ATTRS.gas_meter = ASSET_ATTRS.gas_account;
-ASSET_ATTRS.anesthetic = [['agent', '麻醉藥品', 'select', [['Sevoflurane', 'Sevoflurane（七氟醚）'], ['Isoflurane', 'Isoflurane（異氟醚）']], '', false],
-  ['bottleMl', '單瓶容量（ml）', 'number', null, '', true], ['densityKgL', '比重（kg/L，Sevoflurane 約 1.52、Isoflurane 約 1.50）', 'number', null, '', true], ['dept', '使用單位', 'text', null, '', true]];
+ASSET_ATTRS.anesthetic = [['agent', '麻醉藥品', 'select', [['Sevoflurane', 'Sevoflurane（七氟醚）'], ['Isoflurane', 'Isoflurane（異氟醚）'], ['Desflurane', 'Desflurane（地氟醚）']], '', false],
+  ['bottleMl', '單瓶容量（ml）', 'number', null, '', true], ['densityKgL', '比重（kg/L，Sevoflurane 約 1.52、Isoflurane 約 1.50、Desflurane 約 1.47）', 'number', null, '', true], ['dept', '使用單位', 'text', null, '', true]];
 // 水的標的（水足跡 ISO 14046／46001：水源、主要用水單元、排放口與水質檢測；原「初始建檔 › 水足跡盤查」併到這裡）
 {
   const o = (xs) => xs.map((x) => [x, x]);

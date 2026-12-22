@@ -85,9 +85,9 @@ export const BLENDS = {
   'R-452A': { 'HFC-125': 0.59, 'HFC-32': 0.11, 'HFO-1234yf': 0.30 },
 };
 // 吸入性麻醉氣體（氟醚類）：非京都七種溫室氣體，ISO 14064-1 盤查併入 HFCs 揭露；IPCC 評估報告未列 GWP，
-// 採美國麻醉醫師學會（ASA）建議值（803、802 經第三方查證之盤查報告書採用同值），各 GWP 版本相同
-export const ANESTHETIC_GWP = { Sevoflurane: 144, Isoflurane: 539 };
-export const ANESTHETIC_ALIASES = { 七氟醚: 'Sevoflurane', 七氟烷: 'Sevoflurane', SOJOURN: 'Sevoflurane', 異氟醚: 'Isoflurane', 異氟烷: 'Isoflurane', 泰若然: 'Isoflurane', 愛寧: 'Isoflurane' };
+// 採美國麻醉醫師學會（ASA）建議值（804、803、802 經第三方查證之盤查報告書採用同值），各 GWP 版本相同
+export const ANESTHETIC_GWP = { Sevoflurane: 144, Isoflurane: 539, Desflurane: 2540 };
+export const ANESTHETIC_ALIASES = { 七氟醚: 'Sevoflurane', 七氟烷: 'Sevoflurane', SOJOURN: 'Sevoflurane', 舒眾: 'Sevoflurane', 異氟醚: 'Isoflurane', 異氟烷: 'Isoflurane', 泰若然: 'Isoflurane', 愛寧: 'Isoflurane', 地氟醚: 'Desflurane', 地氟烷: 'Desflurane', 輸活能: 'Desflurane' };
 export function anestheticAgent(name) {
   const t = String(name || '');
   for (const k of Object.keys(ANESTHETIC_GWP)) if (new RegExp(k, 'i').test(t)) return k;

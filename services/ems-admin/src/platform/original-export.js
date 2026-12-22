@@ -1,7 +1,7 @@
 // 盤查總表「院方原檔格式」匯出：拿該院該年度自己的盤查工作簿當範本，表頭、欄位、公式、樣式、圖片原封不動，
 // 只有平台數值和原檔不同的格子才改寫。對不回原檔格子的資料不硬塞，列在最後的「平台對照」頁（notes）。
 //
-//   802、814        觀測的來源鍵帶「頁籤!列號」（wb802-2025:5. 公務車_汽油!2:…）→ 改過的值寫回那一列
+//   802、804、814   觀測的來源鍵帶「頁籤!列號」（wb802-2025:5. 公務車_汽油!2:…）→ 改過的值寫回那一列
 //   803（2023）     ghg_sheet_rows 存原檔每一列 → 線上改過／新增／刪除的列寫回
 //   803（2026 起）  平台數據另由帳單、收據登錄 → 依電號、水號、車號＋月份等對到原檔的列，逐項比對
 //   818             活動數據收集表（A、B 檔合一本）；沒有當年度原檔時沿用最近一份，年度字樣換成當年、資料格重填
@@ -17,7 +17,7 @@ const serial = (d) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.UTC(1899, 
 const fromSerial = (v) => new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(v)) * 86400000).toISOString().slice(0, 10);
 const r6 = (v) => round(v, 6);
 
-const NAME_RE = /(20\d\d)[^/]*溫室氣體盤查(?:表|工作簿)/;
+const NAME_RE = /(20\d\d)[^/]*溫室氣體盤查(?:表|工作簿|清冊)/;
 // 該院該年度的原檔：{ mode, year（範本年度）, files }；沒有就回 null
 export function originalOf(ctx, org, year) {
   if (org.code === '818') {
@@ -60,9 +60,10 @@ const liveObs = (orgId, year) => q.all(`SELECT o.*, a.name AS asset_name, a.attr
   JOIN assets a ON a.id = o.asset_id LEFT JOIN inventory_items i ON i.id = a.item_id JOIN metrics m ON m.code = o.metric_code
   WHERE o.org_id = ? AND a.status <> 'archived' AND o.quality_status <> 'superseded' AND substr(o.period_start, 1, 4) = ? ORDER BY o.period_start`, orgId, String(year));
 
-// ── 802、814：來源鍵帶頁籤與列號 ──
+// ── 802、804、814：來源鍵帶頁籤與列號 ──
 // [頁籤, 欄, 方式, 指標]：delta＝把差額加到該格；scale＝依比例調整（支數、瓶數 × 單位含量由原檔公式算）
 const KEYED = {
+  804: [[/^3\. 逐筆/, 'I', 'scale']],
   802: [[/^1\./, 'F', 'delta'], [/^2\./, 'E', 'delta'], [/^[56]\./, 'F', 'delta'], [/^27_/, 'F', 'scale'], [/^14\./, 'E', 'delta'], [/^1[235678]\./, 'F', 'delta'],
     [/^(19|20|21)\./, 'C', 'scale'], [/^25\./, 'H', 'delta'], [/^25\./, 'F', 'scale'], [/^26-/, 'E', 'delta']],
   814: [[/^1\./, 'F', 'scale'], [/^2\. 緊/, 'E', 'delta'], [/^[23]\. 公/, 'F', 'delta'], [/^5-1\./, 'E', 'scale', 'staff_hours'], [/^5-1\./, 'C', 'delta', 'staff_count'], [/^5-2\./, 'E', 'delta'],
@@ -86,6 +87,46 @@ function applyKeyed(p, org, year) {
     }
     if (!ok) p.note(sheet, `第 ${row} 列 ${o.asset_name}｜${o.metric_name}：平台已改為 ${r6(o.value_std)} ${o.std_unit}（原檔 ${r6(first.value_std)}），該格是公式或多格合計，請人工調整`);
   }
+  if (org.code === '804') sumLedger(p);
+}
+
+// ── 804：盤查清冊（逐筆表 → 排放量表 → 彙整報表）──
+// 「4. 溫室氣體排放量」的活動數據欄是固定值，不是公式；逐筆表改過就要跟著重加，後面各頁的公式才會對
+const LEDGER = '3. 逐筆溫室氣體排放量'; const EMIT = '4. 溫室氣體排放量'; const QUALITY = '(1) 數據品質管理';
+function sumLedger(p) {
+  if (!p.map.has(LEDGER) || !p.has(EMIT)) return;
+  const sums = new Map(); const key = (c) => `${c.A}|${c.B}|${c.C}`;
+  for (const { row, c } of rowsOf(p.sheets.get(LEDGER))) if (row > 2) sums.set(key(c), (sums.get(key(c)) || 0) + (n(p.get(LEDGER, `I${row}`)) || 0));
+  for (const { row, c } of rowsOf(p.sheets.get(EMIT))) if (row > 2 && sums.has(key(c))) p.put(EMIT, `H${row}`, r6(sums.get(key(c))), `${c.B} 逐筆合計`);
+}
+// 原檔「(1) 數據品質管理」的排放量欄引用到錯的列，其中一格已是 #REF!，整頁算不出來 → 改用活動項目＋排放源對應（跟 5.1 同一種公式）
+function repairQuality(buf, changes) {
+  const { files, sheets } = readWorkbook(buf); const sh = sheets.get(QUALITY); const src = sheets.get(EMIT);
+  if (!sh || !src || !files.get(sh.path).toString('utf8').includes('#REF!</f>')) return buf;
+  const val = new Map(rowsOf(src).map(({ c }) => [`${c.A}|${c.B}|${c.C}`, n(c.AL) || 0]));
+  let xml = files.get(sh.path).toString('utf8'); const rows = rowsOf(sh).filter(({ row, c }) => row > 2 && c.A && c.B && c.C);
+  const T = `'${EMIT}'!`;
+  for (const { row, c } of rows) {
+    xml = xml.replace(new RegExp(`<c r="D${row}"([^>]*)>[\\s\\S]*?</c>`), (_, a) => `<c r="D${row}"${a.replace(/\s*t="[^"]*"/, '')}><f>SUMIFS(${T}AL:AL,${T}A:A,A${row},${T}B:B,B${row},${T}C:C,C${row})</f><v>${val.get(`${c.A}|${c.B}|${c.C}`) || 0}</v></c>`);
+    xml = xml.replace(new RegExp(`(<c r="I${row}"[^>]*?) t="e"([^>]*>[\\s\\S]*?)<v>#REF!</v>`), '$1 t="str"$2<v></v>');
+  }
+  const out = new Map(files); out.set(sh.path, Buffer.from(xml, 'utf8'));
+  changes.push({ sheet: QUALITY, ref: `D${rows[0].row}:D${rows.at(-1).row}`, from: '#REF!、引用錯列', to: '依活動項目＋排放源對應', why: '原檔公式壞掉，改用與「5.1. 彙整報表」相同的對應方式' });
+  return recalc(zip(out));
+}
+// 原檔存檔時留著篩選條件會把大部分的列藏起來（804 只剩 1 列看得到）；匯出要核對，篩選清掉、列全部顯示，篩選按鈕保留
+function clearFilters(buf) {
+  const F = unzip(buf); let hit = false;
+  for (const [k, v] of F) {
+    if (!/^xl\/worksheets\/[^/]+\.xml$/.test(k)) continue;
+    const x = v.toString('utf8'); const m = /<autoFilter\b[^>]*\bref="[A-Z]+(\d+):[A-Z]+(\d+)"[^>]*>[\s\S]*?<\/autoFilter>/.exec(x);
+    if (!m || !m[0].includes('<filterColumn')) continue;
+    hit = true;
+    const y = x.replace(m[0], `${/^<autoFilter\b[^>]*/.exec(m[0])[0]}/>`)
+      .replace(/<row\b[^>]*>/g, (t) => { const r = Number(/\br="(\d+)"/.exec(t)?.[1]); return r > Number(m[1]) && r <= Number(m[2]) ? t.replace(/\s+hidden="1"/, '') : t; });
+    F.set(k, Buffer.from(y, 'utf8'));
+  }
+  return hit ? zip(F) : buf;
 }
 
 // ── 803（2023）：線上編修過的列寫回 ──
@@ -375,7 +416,7 @@ export async function originalWorkbook(ctx, org, year, src, { only = null, tail 
       }
       buf = p.map.size ? recalc(p.build()) : raw; changes.push(...p.changes); notes.push(...p.notes);
     } else {
-      const p = new Patch(src.mode === 'collect' ? growRefrigerant(pruneWorkbook(raw, { images: false }), org, year) : raw);
+      const p = new Patch(src.mode === 'collect' ? growRefrigerant(pruneWorkbook(raw, { images: false }), org, year) : src.mode === 'keyed' ? clearFilters(org.code === '804' ? repairQuality(raw, changes) : raw) : raw);
       if (src.mode === 'collect') pool = applyCollectYear(p, org, src.year, year, used);
       else if (src.mode === 'keyed') applyKeyed(p, org, year);
       else if (src.mode === 'rows') applyRows(p, org, year);

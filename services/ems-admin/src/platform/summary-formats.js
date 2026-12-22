@@ -4,6 +4,8 @@
 //
 // 規則欄位：items＝盤點項目代碼；tab＝環境部表單頁籤（tabOf）；re＝標的名稱；fuel＝gasoline／diesel；
 //           deduct＝盤查扣除（attrs.ghgDeduct）；not＝名稱排除
+//           derived＝由其他頁算出來的頁（列出同一批標的，資料一變就要重新確認）；info＝說明頁（沒有數據，不用確認）
+//           這兩種只存在於院方原檔，平台統一格式不另外產生
 import { j } from './util.js';
 
 const fuelOf = (a) => {
@@ -52,6 +54,20 @@ export const FORMATS = {
     { name: '25. 電力使用量(new)', items: ['ELE-GRID'] },
     { name: '26-2. 外部單位電力使用量 (營站)', deduct: true, re: /營站/ },
     { name: '26-1. 外部單位電力使用量(委外單位）', deduct: true, tab: 'electricity' },
+  ] },
+  // 804 是第三方查證後的盤查清冊：所有活動數據都在「3. 逐筆」一頁，其餘各頁由它算出
+  804: { label: '國軍桃園總醫院溫室氣體盤查清冊', sheets: [
+    { name: '目錄', info: true },
+    { name: '排放源分類說明', info: true },
+    { name: '1.1. 基本資料', info: true },
+    { name: '1.2. 組織邊界', info: true },
+    { name: '2. 排放源鑑別暨係數管理表', derived: true },
+    { name: '3. 逐筆溫室氣體排放量', items: ['GAS-NG', 'GAS-LPG', 'OIL-GEN', 'OIL-VEH', 'OIL-LUBE', 'GAS-REF', 'GAS-MED', 'GAS-FIRE', 'ELE-GRID'] },
+    { name: '4. 溫室氣體排放量', derived: true },
+    { name: '5.1. 彙整報表', derived: true },
+    { name: '5.2. 系統簡易彙整表', derived: true },
+    { name: '(1) 數據品質管理', derived: true },
+    { name: '(2) 量化不確定性', derived: true, items: ['ELE-GRID'] },
   ] },
   803: { label: '國軍臺中總醫院溫室氣體盤查表', sheets: [
     { name: '類別1(固定燃燒)', tab: 'stationary' },

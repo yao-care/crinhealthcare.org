@@ -897,9 +897,9 @@
     t.append(el('thead', {}, el('tr', {}, [d.canInvite ? '選' : null, '頁籤', '有資料的標的', '筆數', '覆核碼', '確認狀態'].filter((h) => h !== null).map((h) => el('th', { text: h })))));
     const tb = el('tbody');
     for (const s of d.sheets) {
-      const has = s.records || s.rosterRows;
+      const info = s.kind === 'info'; const has = !info && (s.records || s.rosterRows);
       const n = s.records + (s.rosterRows ? `（另清冊 ${s.rosterRows} 列）` : '');
-      const st = el('td', {}, [pill(s)]);
+      const st = info ? el('td', { class: 'muted', text: '說明頁，隨整本匯出' }) : el('td', {}, [pill(s)]);
       if (s.review) st.append(el('div', { class: 'muted', text: `${s.review.by}・${s.review.at.slice(0, 16).replace('T', ' ')}${s.review.note ? `：${s.review.note}` : ''}` }));
       for (const x of s.invites) {
         const line = el('div', { class: 'muted' }, [el('span', { text: `待 ${x.reviewerName} 確認（${x.by} ${x.at.slice(5, 10)} 邀請）` })]);
@@ -908,7 +908,7 @@
       }
       const cells = [];
       if (d.canInvite) { const c = el('input', { type: 'checkbox', disabled: !has, 'aria-label': `選取 ${s.name}` }); if (has) checks.set(s.name, c); cells.push(el('td', {}, c)); }
-      cells.push(el('td', { text: s.name }), el('td', { class: 'num', text: `${s.assetsWithData} / ${s.assets}` }), el('td', { class: 'num', text: String(n) }), el('td', { text: s.code }), st);
+      cells.push(el('td', { text: s.name }), el('td', { class: 'num', text: info ? '—' : `${s.assetsWithData} / ${s.assets}` }), el('td', { class: 'num', text: info ? '—' : String(n) }), el('td', { text: info ? '—' : s.code }), st);
       tb.append(el('tr', {}, cells));
     }
     t.append(tb);

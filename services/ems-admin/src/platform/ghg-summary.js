@@ -39,16 +39,20 @@ function ghgAssets(orgId) {
 }
 
 // 標的 → 頁：先照該院格式，沒對到的照環境部表單頁籤，營運數據另一頁
-function assignSheets(org, assets) {
-  const fmt = FORMATS[org.code];
+// withOriginal：該年度有院方原檔時，原檔裡的彙整頁（derived）、說明頁（info）也列出來
+function assignSheets(org, assets, withOriginal) {
+  const fmt = FORMATS[org.code]; const extra = (s) => s.derived || s.info;
   const order = [...new Set([...(fmt?.sheets || []).map((s) => s.name), ...TABS.map((t) => t.name), '營運數據'])];
   const by = new Map(order.map((n) => [n, []]));
   for (const a of assets) {
-    const hit = fmt?.sheets.find((s) => matches(s, a, tabOf));
+    const hit = fmt?.sheets.find((s) => !extra(s) && matches(s, a, tabOf));
     const name = hit ? hit.name : tabOf(a) ? TABS.find((t) => t.key === tabOf(a)).name : '營運數據';
     by.get(name).push(a);
   }
-  return { label: fmt?.label || '環境部溫室氣體盤查表單', sheets: order.filter((n) => by.get(n).length).map((n) => ({ name: n, assets: by.get(n) })) };
+  const own = new Set((fmt?.sheets || []).filter((s) => !extra(s)).flatMap((s) => by.get(s.name)));
+  const kind = new Map();
+  if (withOriginal) for (const s of (fmt?.sheets || []).filter(extra)) { kind.set(s.name, s.info ? 'info' : 'derived'); if (s.derived) by.set(s.name, [...own].filter((a) => matches(s, a, tabOf))); }
+  return { label: fmt?.label || '環境部溫室氣體盤查表單', sheets: order.filter((n) => by.get(n).length || kind.get(n) === 'info').map((n) => ({ name: n, kind: kind.get(n) || 'data', assets: by.get(n) })) };
 }
 
 function loadObs(ctx, orgId, assets, year) {
@@ -84,7 +88,7 @@ function build(ctx, orgId, year) {
   const obs = loadObs(ctx, orgId, assets, Y);
   const byAsset = new Map();
   for (const o of obs) { if (!byAsset.has(o.asset_id)) byAsset.set(o.asset_id, []); byAsset.get(o.asset_id).push(o); }
-  const { label, sheets } = assignSheets(org, assets);
+  const { label, sheets } = assignSheets(org, assets, !!originalOf(ctx, org, Y));
   const reviews = latestReviews(orgId, Y);
   const invites = pendingInvites(orgId, Y);
   const out = sheets.map((s) => {
@@ -92,7 +96,7 @@ function build(ctx, orgId, year) {
     const rosters = s.assets.map((a) => rosterOf(a, Y)).filter(Boolean);
     const code = hashOf(list, rosters.map((r) => r.rows));
     const r = reviews.get(s.name) || null;
-    return { name: s.name, assets: s.assets, obs: list, code, rosterRows: rosters.reduce((t, r) => t + r.rows.length, 0),
+    return { name: s.name, kind: s.kind, assets: s.assets, obs: list, code, rosterRows: rosters.reduce((t, r) => t + r.rows.length, 0),
       assetsWithData: s.assets.filter((a) => byAsset.has(a.id) || rosterOf(a, Y)).length,
       review: r ? { decision: r.decision, by: r.reviewer_name, at: r.at, note: r.note, code: r.data_hash, stale: r.data_hash !== code } : null,
       invites: invites.filter((x) => x.sheet_name === s.name).map((x) => ({ id: x.id, reviewer: x.reviewer, reviewerName: x.reviewer_name, by: x.requested_by_name, at: x.created_at, note: x.note })) };
@@ -123,7 +127,7 @@ export function summaryStatus(ctx, orgId, year) {
   const src = originalOf(ctx, b.org, b.year);
   return { year: b.year, years: b.years, format: b.format, canInvite: can(ctx, 'summary.review', orgId),
     original: src ? { files: src.files.map((f) => f.filename), year: src.year } : null,
-    sheets: b.sheets.map((s) => ({ name: s.name, assets: s.assets.length, assetsWithData: s.assetsWithData, records: s.obs.length, rosterRows: s.rosterRows, code: s.code,
+    sheets: b.sheets.map((s) => ({ name: s.name, kind: s.kind, assets: s.assets.length, assetsWithData: s.assetsWithData, records: s.obs.length, rosterRows: s.rosterRows, code: s.code,
       review: s.review, invites: s.invites, reviewText: reviewText(s) })) };
 }
 
@@ -242,7 +246,7 @@ const monthOf = (o) => {
 function confirmSheet(b, head, now) {
   const rv = [[C(`${head}盤查數字確認紀錄`, 'title')], [C(`匯出 ${now}`, 'note')], [],
     ['頁籤', '標的數', '筆數', '覆核碼', '待確認（已邀請）', '確認狀態', '確認人', '時間', '意見'].map((h) => C(h, 'head'))];
-  for (const s of b.sheets) rv.push([C(s.name), N(s.assets.length), N(s.obs.length + s.rosterRows), C(s.code), C(s.invites.map((x) => x.reviewerName).join('、')),
+  for (const s of b.sheets.filter((x) => x.kind !== 'info')) rv.push([C(s.name), N(s.assets.length), N(s.obs.length + s.rosterRows), C(s.code), C(s.invites.map((x) => x.reviewerName).join('、')),
     C(!s.review ? '未確認' : s.review.stale ? '資料已變動，需重新確認' : s.review.decision === 'approve' ? '已同意' : '退回'),
     C(s.review?.by || ''), C(s.review ? s.review.at.slice(0, 16).replace('T', ' ') : ''), C(s.review?.note || '')]);
   return ({ name: '確認紀錄', rows: rv, cols: [30, 8, 8, 11, 18, 20, 14, 17, 30], print: { landscape: true, titleRows: 4 } });
@@ -276,6 +280,7 @@ export async function originalSummary(ctx, orgId, year, { sheets } = {}) {
 // sheets：只匯出這幾頁（長官下載自己被邀請確認的頁）；不給＝整本
 export function summaryWorkbook(ctx, orgId, year, { sheets } = {}) {
   const b = build(ctx, orgId, year);
+  b.sheets = b.sheets.filter((s) => s.kind === 'data');
   if (sheets?.length) { b.sheets = b.sheets.filter((s) => sheets.includes(s.name)); if (!b.sheets.length) throw notFound('頁籤'); }
   const now = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
   const head = `${b.org.name} ${roc(b.year)} 年（${b.year}）`;

@@ -15,6 +15,7 @@ process.env.PLATFORM_SCHEDULER = '0';
 process.env.JWT_SECRET = 'test-secret-0123456789';
 mkdirSync(join(tmp, 'repo', 'src', 'content', 'hospitals'), { recursive: true });
 writeFileSync(join(tmp, 'repo', 'src', 'content', 'hospitals', '802.json'), JSON.stringify({ name: '國軍高雄總醫院' }));
+writeFileSync(join(tmp, 'repo', 'src', 'content', 'hospitals', '804.json'), JSON.stringify({ name: '國軍桃園總醫院' }));
 
 const db = await import('../src/platform/db.js');
 const { runSeeds } = await import('../src/platform/seed.js');
@@ -166,4 +167,30 @@ test('插列：合計範圍延伸、下方公式與儲存格下移；連續合�
   assert.deepEqual([...m].map(([n, sh]) => [n, sh.cells.get('A1')]), [['甲', 'a'], ['乙', 'b'], ['丙', 'c']]);
   const p = readWorkbook(patchWorkbook(src, new Map([['冷媒', new Map([['B9', { v: 5, like: 'B2' }]])]])).buffer);
   assert.equal(p.sheets.get('冷媒').cells.get('B9'), '5');
+});
+
+test('804 盤查清冊：全部頁籤都列出；逐筆改值時排放量表的活動數據跟著重加；篩選藏起來的列要顯示', async () => {
+  const { buildWorkbook, unzip, zip } = await import('../src/xlsx.js');
+  const E = await import('../src/platform/evidence.js');
+  const org4 = authz.orgByHid('804').id;
+  const c4 = ctxOf(users.createUser(sa1, { username: 'c804', displayName: 'c804', password: 'Passw0rd123', grants: [{ role: 'collector', scopeType: 'org', scopeId: org4 }] }).id);
+  const L = '3. 逐筆溫室氣體排放量'; const T = '4. 溫室氣體排放量'; const head = [['據點', '活動項目', '排放源'], ['']];
+  const row = (d, v) => ['本院', 'A01. 廚房、鍋爐', 'NG1天然氣', d, '', '', '', '', v];
+  let { buffer } = buildWorkbook([{ name: '目錄', rows: [['盤查清冊目錄']] }, { name: L, rows: [...head, row('1月', 100), row('2月', 50)] },
+    { name: T, rows: [...head, ['本院', 'A01. 廚房、鍋爐', 'NG1天然氣', '', '', '', '', 150]] }]);
+  const F = unzip(buffer); const k = readWorkbook(buffer).sheets.get(L).path;
+  F.set(k, Buffer.from(F.get(k).toString('utf8').replace(/<row\b([^>]*r="4"[^>]*)>/, '<row$1 hidden="1">')
+    .replace('</sheetData>', '</sheetData><autoFilter ref="A2:I4"><filterColumn colId="3"><filters><filter val="1月"/></filters></filterColumn></autoFilter>')));
+  buffer = zip(F);
+  await E.storeEvidence(c4, { orgId: org4, filename: '2025國軍桃園總醫院溫室氣體盤查清冊_v3.xlsx', data: buffer }, { skipCheck: true });
+  const ng = A.createAsset(c4, { orgId: org4, itemId: item('GAS-NG'), assetType: 'gas_account', name: '天然氣', attrs: { fuel: 'ng' } }).id;
+  const add = (r, m, v) => O.addObservation(c4, { assetId: ng, metricCode: 'ng_consumption_m3', periodStart: `2025-0${m}-01`, periodEnd: `2025-0${m + 1}-01`, rawValue: v, sourceRecordKey: `wb804-2025:${L}!${r}:ng_consumption_m3` }, { method: 'import', skipCheck: true });
+  add(3, 1, 100); add(4, 2, 50); add(4, 2, 80);
+  const names = S.summaryStatus(c4, org4, 2025).sheets.map((s) => `${s.name}|${s.kind}`);
+  assert.ok(names.includes('目錄|info') && names.includes(`${T}|derived`) && names.includes(`${L}|data`));
+  const r = await S.originalSummary(c4, org4, 2025); const wb = readWorkbook(r.buffer);
+  assert.equal(Number(wb.sheets.get(L).cells.get('I4')), 80);
+  assert.equal(Number(wb.sheets.get(T).cells.get('H3')), 180);
+  const x = wb.files.get(wb.sheets.get(L).path).toString();
+  assert.ok(!x.includes('hidden="1"') && !x.includes('filterColumn') && x.includes('<autoFilter ref="A2:I4"'));
 });
