@@ -16,6 +16,7 @@ process.env.JWT_SECRET = 'test-secret-0123456789';
 mkdirSync(join(tmp, 'repo', 'src', 'content', 'hospitals'), { recursive: true });
 writeFileSync(join(tmp, 'repo', 'src', 'content', 'hospitals', '802.json'), JSON.stringify({ name: '國軍高雄總醫院' }));
 writeFileSync(join(tmp, 'repo', 'src', 'content', 'hospitals', '804.json'), JSON.stringify({ name: '國軍桃園總醫院' }));
+writeFileSync(join(tmp, 'repo', 'src', 'content', 'hospitals', '803.json'), JSON.stringify({ name: '國軍臺中總醫院' }));
 
 const db = await import('../src/platform/db.js');
 const { runSeeds } = await import('../src/platform/seed.js');
@@ -193,4 +194,29 @@ test('804 盤查清冊：全部頁籤都列出；逐筆改值時排放量表的�
   assert.equal(Number(wb.sheets.get(T).cells.get('H3')), 180);
   const x = wb.files.get(wb.sheets.get(L).path).toString();
   assert.ok(!x.includes('hidden="1"') && !x.includes('filterColumn') && x.includes('<autoFilter ref="A2:I4"'));
+});
+
+test('803 盤查表：後來只交回填報頁時仍用頁籤最齊的版本；清冊新增的冷媒設備接在清單後，化糞池逐單位寫回', async () => {
+  const { buildWorkbook } = await import('../src/xlsx.js');
+  const E = await import('../src/platform/evidence.js');
+  const org3 = authz.orgByHid('803').id;
+  const c3 = ctxOf(users.createUser(sa1, { username: 'c803', displayName: 'c803', password: 'Passw0rd123', grants: [{ role: 'collector', scopeType: 'org', scopeId: org3 }] }).id);
+  const R = '類別1(逸散-冷煤)'; const T = '類別1(逸散-化糞池調查表)'; const at = (o) => { const a = Array(31).fill(''); for (const [i, v] of Object.entries(o)) a[i] = v; return a; };
+  const ref = [[''], [''], ['冷煤型號'], at({ 9: '天基', 10: 'WS2-150HE1SSW', 11: 'R-134a', 12: 150, 13: 1, 19: 150, 20: 1, 26: { f: 'S4+T4*U4' }, 30: 'R-134a' }), at({ 26: { f: 'S5+T5*U5' } }), at({ 26: { f: 'S6+T6*U6' } })];
+  const line = (r, unit, memo, days, k) => at({ 1: unit, 2: memo, 4: days, 6: 2, 10: k, 14: { f: `(G${r}*K${r})*E${r}` } });
+  const septic = [[''], [''], at({ 1: '據點名稱' }), [''], line(5, 'OK便利商店', '', 365, 9), line(6, '咖啡', '例假日', 52, 4), at({ 1: '志工', 14: 100 })];
+  const full = buildWorkbook([{ name: R, rows: ref }, { name: T, rows: septic }, { name: '盤查清冊', rows: [['彙整']] }]).buffer;
+  const part = buildWorkbook([{ name: R, rows: ref }]).buffer;
+  await E.storeEvidence(c3, { orgId: org3, filename: '2026溫室氣體盤查表-國軍臺中總醫院-1151219.xlsx', data: full }, { skipCheck: true });
+  await E.storeEvidence(c3, { orgId: org3, filename: '2026溫室氣體盤查表-國軍臺中總醫院-1151222.xlsx', data: part }, { skipCheck: true });
+  q.run("UPDATE evidence_files SET uploaded_at = '2099-01-01T00:00:00Z' WHERE org_id = ? AND filename LIKE '%1151222%'", org3);
+  assert.match(originalOf(c3, { id: org3, code: '803' }, 2026).files[0].filename, /1151219/);
+  const dev = (型號, 冷媒, kg, 數量) => ({ 項次: '1', 位置: '餐廳', 設備: '冰箱', 型號, 冷媒, '初始量(kg)': kg, 數量 });
+  A.createAsset(c3, { orgId: org3, itemId: item('GAS-REF'), assetType: 'refrigerator', name: '冷媒設備', attrs: { devices: { year: 2026, rows: [dev('天基 WS2-150-HE1SSW 製造號碼1', 'R-134a', 150, 1), dev('奇享 CS-4001', 'R-404A', 1.3, 1)] } } });
+  A.createAsset(c3, { orgId: org3, itemId: item('ACT-STAFF'), assetType: 'org_activity', name: '員工人數與工時', attrs: { workHours: { year: 2026, rows: [{ 單位: '全家', 備註: '', 天數: 365, 早班: 2, 早班時數: 8, 人時: 5840 }, { 單位: '志工', 備註: '', 人時: 120 }] } } });
+  const r = await S.originalSummary(c3, org3, 2026); const wb = readWorkbook(r.buffer).sheets; const g = (s, c) => wb.get(s).cells.get(c);
+  assert.ok(wb.has('盤查清冊'));
+  assert.deepEqual(['J5', 'K5', 'L5', 'T5', 'U5'].map((c) => g(R, c)), ['奇享', 'CS-4001', 'R-404A', '1.3', '1']); assert.equal(g(R, 'K6'), undefined);
+  assert.ok(wb.get(R).formulas.has('AA5')); assert.ok(r.notes.some((x) => /R-404A 1\.3 kg/.test(x.text)));
+  assert.deepEqual([g(T, 'B5'), g(T, 'K5'), g(T, 'E6'), g(T, 'O7')], ['全家', '8', '0', '120']);
 });

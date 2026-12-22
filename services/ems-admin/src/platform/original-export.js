@@ -6,6 +6,7 @@
 //   803（2026 起）  平台數據另由帳單、收據登錄 → 依電號、水號、車號＋月份等對到原檔的列，逐項比對
 //   818             活動數據收集表（A、B 檔合一本）；沒有當年度原檔時沿用最近一份，年度字樣換成當年、資料格重填
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { q } from './db.js';
 import { j, round, allocateMonthly, exclusiveEndToInclusive } from './util.js';
 import { readWorkbook, patchWorkbook, unzip, zip, parseRef, toRef, mergeWorkbooks, pruneWorkbook } from '../xlsx.js';
@@ -18,6 +19,16 @@ const fromSerial = (v) => new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(v)
 const r6 = (v) => round(v, 6);
 
 const NAME_RE = /(20\d\d)[^/]*溫室氣體盤查(?:表|工作簿|清冊)/;
+// 同一年度收過好幾版時用頁籤最齊的那一版（承辦可能只交回填報頁，沒有彙整頁）；一樣齊就用最新的
+const tabCount = new Map();
+function fullest(list) {
+  if (list.length < 2) return list[0];
+  for (const f of list) if (!tabCount.has(f.id)) {
+    let c = 0; try { c = (unzip(readFileSync(f.storage_key)).get('xl/workbook.xml').toString('utf8').match(/<sheet\b/g) || []).length; } catch { /* 檔案讀不到：排最後 */ }
+    if (c) tabCount.set(f.id, c);
+  }
+  return list.reduce((a, b) => ((tabCount.get(b.id) || 0) > (tabCount.get(a.id) || 0) ? b : a));
+}
 // 該院該年度的原檔：{ mode, year（範本年度）, files }；沒有就回 null
 export function originalOf(ctx, org, year) {
   if (org.code === '818') {
@@ -34,7 +45,7 @@ export function originalOf(ctx, org, year) {
   const rows = q.get('SELECT COUNT(*) c FROM ghg_sheet_rows WHERE org_id = ? AND year = ?', org.id, year).c;
   const keyed = q.get("SELECT COUNT(*) c FROM observations WHERE org_id = ? AND source_record_key LIKE ?", org.id, `wb${org.code}-${year}:%`).c;
   const mode = rows ? 'rows' : keyed ? 'keyed' : org.code === '803' ? 'match803' : null;
-  return mode ? { mode, year, files: [list[0]] } : null;
+  return mode ? { mode, year, files: [fullest(list)] } : null;
 }
 
 // 一本活頁簿的改寫清單。put 只收「跟原檔不同」的格
@@ -255,10 +266,12 @@ function apply803(p, org, year) {
     const want = new Map(l.map((o) => [o.period_start, { value: r6(o.value_std), label: `發電機購油 ${o.period_start}`, date: o.period_start, like: rows[0] }]));
     if (rows.length) ledger(S, { rows, val: 'O', key: (r) => fromSerial(r.c.N), want, lastRow: 17, tmpl: { date: 'N', memo: 'R', copy: ['G', 'H', 'I', 'J', 'K', 'L', 'M', 'P', 'Q'] } });
   }
-  // 化糞池：平台存合計，原檔逐單位；只比對合計
+  // 化糞池：標的上有逐單位人時清冊（attrs.workHours）就逐列寫回，再比對合計
   const T = find(/化糞池/);
   if (T) {
-    const rs = rowsOf(p.sheets.get(T)).filter(({ row, c }) => row >= 5 && row <= 26 && c.B && n(c.O) !== null);
+    const wh = q.all("SELECT a.attrs FROM assets a JOIN inventory_items i ON i.id = a.item_id WHERE a.org_id = ? AND i.code = 'ACT-STAFF' AND a.status <> 'archived'", org.id).map((a) => j(a.attrs, {}).workHours).find((x) => x?.year === year);
+    if (wh) applyWorkHours(p, T, wh.rows);
+    const rs = rowsOf(p.sheets.get(T)).filter(({ row, c }) => row >= 5 && row <= 26 && c.B && (n(c.O) !== null || p.formula(T, `O${row}`))).map((x) => ({ ...x, c: { ...x.c, O: wh ? hoursAt(p, T, x.row) : x.c.O } }));
     const part = (re, neg) => rs.filter(({ c }) => re.test(c.B) !== !!neg).reduce((t, { c }) => t + n(c.O), 0);
     const st = byKey(/^septic:staff_hours:/); const ip = byKey(/^septic:inpatient_days:/); use(st); use(ip);
     if (st.length && !same(sum(st), part(/就醫|住院/, true), 1)) p.note(T, `員工與常駐人時：平台 ${sum(st)}，原檔 ${part(/就醫|住院/, true)}`);
@@ -268,7 +281,8 @@ function apply803(p, org, year) {
   const R = find(/^類別1\(逸散-冷/);
   if (R) {
     const norm = (x) => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const wb = new Map(); for (const { row, c } of rowsOf(p.sheets.get(R))) if (row >= 4 && c.L) wb.set(norm(c.L), (wb.get(norm(c.L)) || 0) + (n(c.S) || 0) + (n(c.T) || 0) * (n(c.U) || 0));
+    appendRefrigerants(p, R, refrigerantRows(org, year), norm);
+    const wb = new Map(); for (const { row, c } of rowsOf({ cells: new Map([...p.sheets.get(R).cells, ...[...(p.map.get(R) || [])].map(([k, x]) => [k, x.v])]) })) if (row >= 4 && c.L) wb.set(norm(c.L), (wb.get(norm(c.L)) || 0) + (n(c.S) || 0) + (n(c.T) || 0) * (n(c.U) || 0));
     const pf = new Map();
     for (const a of q.all("SELECT a.attrs FROM assets a JOIN inventory_items i ON i.id = a.item_id WHERE a.org_id = ? AND i.code = 'GAS-REF' AND a.status <> 'archived'", org.id)) {
       const ro = rosterFor(j(a.attrs, {}), year); if (ro?.year !== year) continue;
@@ -279,6 +293,40 @@ function apply803(p, org, year) {
   for (const o of obs) {
     if (used.has(o.id) || o.semantics === 'cost' || o.item_code === 'ELE-SUB' || /^elec_(contract|peak|power)|meter_reading|^beds$/.test(o.metric_code) || /水表/.test(o.asset_name)) continue;
     p.note('', `${o.asset_name}｜${o.metric_name}｜${o.period_start}～${exclusiveEndToInclusive(o.period_end)}：${r6(o.value_std)} ${o.std_unit}（原檔沒有對應的列）`);
+  }
+}
+
+// 803 化糞池調查表逐單位人時：兩個期間區塊都寫；原檔有、清冊沒有的單位，上班天數歸零
+const HOURS = { 天數: 'E', 早班: 'G', 午班: 'H', 小夜: 'I', 晚班: 'J', 早班時數: 'K', 午班時數: 'L', 小夜時數: 'M', 晚班時數: 'N' };
+const hoursAt = (p, T, r) => { const g = (c) => n(p.get(T, `${c}${r}`)) || 0; return p.formula(T, `O${r}`) ? (g('G') * g('K') + g('H') * g('L') + g('I') * g('M') + g('J') * g('N')) * g('E') : g('O'); };
+function applyWorkHours(p, T, rows) {
+  const id = (unit, memo) => `${/全家|便利商店/.test(unit) ? '便利商店' : String(unit).trim()}|${String(memo || '').trim()}`;
+  const want = new Map(rows.map((x) => [id(x.單位, x.備註), x])); let block = 0; const seen = new Set();
+  for (const { row, c } of rowsOf(p.sheets.get(T))) {
+    if (c.B === '據點名稱') { block++; continue; }
+    if (!block || !c.B || (n(c.O) === null && !p.formula(T, `O${row}`))) continue;
+    const k = id(c.B, c.C); const w = want.get(k); const why = `化糞池人時 ${c.B}${c.C ? `（${c.C}）` : ''}`;
+    if (!w) { if (p.formula(T, `O${row}`)) p.put(T, `E${row}`, 0, `${why}：本版調查表已無此列`); continue; }
+    seen.add(k);
+    if (block === 1 && w.單位 !== c.B) p.put(T, `B${row}`, w.單位, why);
+    if (!p.formula(T, `O${row}`)) { p.put(T, `O${row}`, w.人時, why); continue; }
+    for (const [f, col] of Object.entries(HOURS)) if ((n(c[col]) || 0) !== (w[f] || 0)) p.put(T, `${col}${row}`, w[f] || 0, why);
+  }
+  for (const [k, w] of want) if (!seen.has(k)) p.note(T, `${w.單位}${w.備註 ? `（${w.備註}）` : ''} ${w.人時} 人時：原檔沒有對應的列`);
+}
+// 803 冷媒：設備清冊有、原檔沒有的型號，接在清單後面的空白列；彙整表沒有列的冷媒種類另外註明
+function appendRefrigerants(p, R, roster, norm) {
+  const rows = rowsOf(p.sheets.get(R)).filter(({ row, c }) => row >= 4 && c.L); if (!rows.length) return;
+  const models = rows.map(({ c }) => norm(c.K)).filter(Boolean); const like = rows.at(-1).row; let r = like;
+  const kinds = new Set([...p.sheets.get(R).cells].filter(([k]) => /^AE\d+$/.test(k)).map(([, v]) => norm(v)));
+  for (const x of roster) {
+    const model = norm(x.型號); if (!model || !x.冷媒 || n(x['初始量(kg)']) === null || models.some((m) => model.includes(m))) continue;
+    r++; const kg = n(x['初始量(kg)']); const qty = n(x.數量) ?? 1; const why = `新增設備 ${x.設備} ${x.型號}`;
+    if (!p.formula(R, `AA${r}`)) { p.note(R, `${why}：原檔沒有空白列可補`); r--; continue; }
+    const [brand, ...rest] = String(x.型號).split(' ');
+    for (const [col, v] of Object.entries({ F: x.部門, G: x.位置, H: x.設備, I: x.逸散類型, J: rest.length ? brand : null, K: rest.join(' ') || brand, L: x.冷媒, M: kg, N: qty, T: kg, U: qty, V: '設備銘牌', W: x.位置, Z: x.新購或既有 }))
+      if (v !== null && v !== undefined && v !== '') p.put(R, `${col}${r}`, v, col === 'T' ? why : null, `${col}${like}`);
+    if (!kinds.has(norm(x.冷媒))) p.note(R, `${x.冷媒} ${round(kg * qty, 3)} kg（${x.設備}）：已列入設備清單，但原檔的冷媒彙整表與盤查清冊沒有 ${x.冷媒} 這一列，未計入排放量合計`);
   }
 }
 
