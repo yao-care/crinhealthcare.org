@@ -45,7 +45,7 @@
             "value": "供電中",
             "online": true,
             "esg": "grey",
-            "pct": "22.8KV → 急重症大樓",
+            "pct": "",
             "react": "",
             "autonomous": false,
             "warn": false
@@ -55,67 +55,17 @@
             "value": "供電中",
             "online": true,
             "esg": "grey",
-            "pct": "11.4KV → 醫療·綜合大樓",
+            "pct": "",
             "react": "",
             "autonomous": false,
             "warn": false
           },
           {
-            "name": "柴油機 G1 600KW",
+            "name": "緊急發電機",
             "value": "待命",
             "online": false,
             "esg": "amber",
-            "pct": "醫裝380V/空調460V · 24.5h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G2 600KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "醫裝380V/空調460V · 24.5h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G3 750KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "插座110/220V · 82.6h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G4 750KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "插座110/220V · 82.6h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G5 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "急重症大樓 · 25h(關空調40h)",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G6 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "急重症大樓 · 25h(關空調40h)",
+            "pct": "",
             "react": "",
             "autonomous": false,
             "warn": false
@@ -125,7 +75,7 @@
             "value": "待命",
             "online": false,
             "esg": "blue",
-            "pct": "急重1000KVA·30分",
+            "pct": "",
             "react": "",
             "autonomous": false,
             "warn": false
@@ -155,10 +105,10 @@
         "supplySum": "",
         "store": [
           {
-            "name": "備援電力（柴油發電機 ×6）",
-            "cap": "5,700 kW · 有效油量 13,085 L",
-            "pct": 95,
-            "days": "24.5–82.6 h",
+            "name": "緊急發電機",
+            "cap": "待命",
+            "pct": 0,
+            "days": "",
             "state": "",
             "warn": false,
             "critical": false
@@ -374,7 +324,7 @@
             "online": false,
             "esg": "grey",
             "pct": "",
-            "react": "22.8KV → 急重症大樓",
+            "react": "",
             "autonomous": false,
             "warn": true
           },
@@ -384,67 +334,17 @@
             "online": false,
             "esg": "grey",
             "pct": "",
-            "react": "11.4KV → 醫療·綜合大樓",
+            "react": "",
             "autonomous": false,
             "warn": true
           },
           {
-            "name": "柴油機 G1 600KW",
+            "name": "緊急發電機",
             "value": "待命",
             "online": false,
             "esg": "amber",
             "pct": "",
-            "react": "醫裝380V/空調460V · 24.5h",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G2 600KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "醫裝380V/空調460V · 24.5h",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G3 750KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "插座110/220V · 82.6h",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G4 750KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "插座110/220V · 82.6h",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G5 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "急重症大樓 · 25h(關空調40h)",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G6 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "急重症大樓 · 25h(關空調40h)",
+            "react": "",
             "autonomous": false,
             "warn": false
           },
@@ -454,7 +354,7 @@
             "online": false,
             "esg": "blue",
             "pct": "",
-            "react": "1000KVA·30分",
+            "react": "",
             "autonomous": false,
             "warn": false
           },
@@ -483,10 +383,10 @@
         "supplySum": "",
         "store": [
           {
-            "name": "備援電力（柴油發電機 ×6）",
-            "cap": "5,700 kW · 有效油量 13,085 L",
-            "pct": 95,
-            "days": "24.5–82.6 h",
+            "name": "緊急發電機",
+            "cap": "待命",
+            "pct": 0,
+            "days": "",
             "state": "",
             "warn": false,
             "critical": false
@@ -847,12 +747,12 @@
         {
           "name": "不斷電系統 UPS",
           "system": "備援電力",
-          "loc": "急重症大樓",
+          "loc": "",
           "status": "",
           "manager": "",
           "contact": "",
           "vendor": "",
-          "reading": "1000KVA · 維持約 30 分鐘"
+          "reading": ""
         },
         {
           "name": "B1 固定電源點 ×4",
@@ -1086,67 +986,25 @@
           "vendor": ""
         },
         {
-          "name": "大坑變電所 22.8KV",
+          "name": "大坑變電所",
           "system": "受電",
           "loc": "總院",
           "status": "",
-          "reading": "急重症責任分界點"
+          "reading": ""
         },
         {
-          "name": "太平變電所 11.4KV",
+          "name": "太平變電所",
           "system": "受電",
           "loc": "總院",
           "status": "",
-          "reading": "既有責任分界點"
+          "reading": ""
         },
         {
-          "name": "柴油發電機 G1 600KW",
+          "name": "緊急發電機",
           "system": "備援電力",
-          "loc": "醫療·綜合大樓（380V醫裝／460V空調）",
-          "status": "",
-          "reading": "油槽有效 2,375 L(95%，與 G2 共用) · 約供電 24.5 h"
-        },
-        {
-          "name": "柴油發電機 G2 600KW",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓（380V醫裝／460V空調）",
-          "status": "",
-          "reading": "油槽有效 2,375 L(95%，與 G1 共用) · 約供電 24.5 h"
-        },
-        {
-          "name": "柴油發電機 G3 750KW",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓（110/220V 插座用電）",
-          "status": "",
-          "reading": "油槽有效 1,710 L(95%，與 G4 共用) · 約供電 82.6 h"
-        },
-        {
-          "name": "柴油發電機 G4 750KW",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓（110/220V 插座用電）",
-          "status": "",
-          "reading": "油槽有效 1,710 L(95%，與 G3 共用) · 約供電 82.6 h"
-        },
-        {
-          "name": "柴油發電機 G5 1500KW",
-          "system": "備援電力",
-          "loc": "急重症大樓",
-          "status": "",
-          "reading": "機房 1,800 L(95%) + 地下 7,200 L(80%，與 G6 共用) · 約供電 25 h（關空調約 40 h）"
-        },
-        {
-          "name": "柴油發電機 G6 1500KW",
-          "system": "備援電力",
-          "loc": "急重症大樓",
-          "status": "",
-          "reading": "機房 1,800 L(95%) + 地下 7,200 L(80%，與 G5 共用) · 約供電 25 h（關空調約 40 h）"
-        },
-        {
-          "name": "UPS 不斷電系統",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓",
-          "status": "",
-          "reading": "2F 40KVA · 1F 30KVA · B1F 50KVA · 維持約 30 分鐘"
+          "loc": "",
+          "status": "待命",
+          "reading": ""
         },
         {
           "name": "醫療大樓 蓄水",
