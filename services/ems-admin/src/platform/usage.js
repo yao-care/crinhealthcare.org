@@ -21,9 +21,10 @@ function dedupe(rows) {
   return [...by.values()];
 }
 function obs(assetId, metric, from, to) {
-  return dedupe(q.all(`SELECT o.period_start, o.period_end, o.value_std, COALESCE(s.priority, 50) AS priority FROM observations o LEFT JOIN data_sources s ON s.id = o.source_id
+  return dedupe(q.all(`SELECT o.period_start, o.period_end, o.value_std, o.quality_status, COALESCE(s.priority, 50) AS priority FROM observations o LEFT JOIN data_sources s ON s.id = o.source_id
     WHERE o.asset_id = ? AND o.metric_code = ? AND o.period_start < ? AND o.period_end > ? AND ${LIVE}`, assetId, metric, to, from));
 }
+const isPending = (r) => r.quality_status === 'pending_validation';
 // AMI 每日值：Map 日期 → kWh（只收剛好一天的區間）
 function dailyMap(assetId, from, to) {
   const m = new Map();
@@ -32,18 +33,21 @@ function dailyMap(assetId, from, to) {
 }
 // 帳單依天數比例分攤到 [from, to)
 function billShare(assetId, from, to) {
-  let v = 0; let covered = 0;
-  for (const r of obs(assetId, 'elec_purchased_kwh', from, to)) {
+  let v = 0; let covered = 0; let pending = false;
+  const rows = obs(assetId, 'elec_purchased_kwh', from, to);
+  // 已有剛好整段期間的全年值就只用它，不再疊加同一年的逐月帳單（818：全年值＋逐月併存會算成兩倍）
+  const whole = rows.filter((r) => r.period_start === from && r.period_end === to).sort((a, b) => isPending(a) - isPending(b))[0];
+  for (const r of whole ? [whole] : rows) {
     const span = days(r.period_start, r.period_end); const ov = overlapDays(r.period_start, r.period_end, from, to);
-    if (span > 0 && ov > 0) { v += r.value_std * ov / span; covered += ov; }
+    if (span > 0 && ov > 0) { v += r.value_std * ov / span; covered += ov; pending ||= isPending(r); }
   }
-  return covered ? { kwh: v, coveredDays: covered } : null;
+  return covered ? { kwh: v, coveredDays: covered, ...(pending ? { pending } : {}) } : null;
 }
 // 上月：用電月份歸屬（帳單計費期間大半落在該月者算該月，與盤查「帳單月份為實際用電月份次月」同一原則）
 function monthBill(assetId, from, to) {
   const rows = obs(assetId, 'elec_purchased_kwh', addDays(from, -20), addDays(to, 20)).filter((r) => days(r.period_start, r.period_end) <= 40);
   const hit = rows.map((r) => ({ r, ov: overlapDays(r.period_start, r.period_end, from, to) })).filter((x) => x.ov * 2 > days(x.r.period_start, x.r.period_end)).sort((a, b) => b.ov - a.ov)[0];
-  return hit ? { kwh: hit.r.value_std, periodStart: hit.r.period_start, periodEnd: addDays(hit.r.period_end, -1) } : null;
+  return hit ? { kwh: hit.r.value_std, periodStart: hit.r.period_start, periodEnd: addDays(hit.r.period_end, -1), ...(isPending(hit.r) ? { pending: true } : {}) } : null;
 }
 
 function inService(asset, ym) {
@@ -63,12 +67,12 @@ function oneAccount(asset, today) {
   const md = dailyMap(asset.id, pm0, m0); const need = days(pm0, m0);
   let month = null;
   if (md.size === need) month = { month: pm0.slice(0, 7), kwh: [...md.values()].reduce((s, v) => s + v, 0), source: 'ami' };
-  else { const b = monthBill(asset.id, pm0, m0); if (b) month = { month: pm0.slice(0, 7), kwh: b.kwh, source: 'bill', billPeriod: [b.periodStart, b.periodEnd] }; else if (md.size) month = { month: pm0.slice(0, 7), kwh: [...md.values()].reduce((s, v) => s + v, 0), source: 'ami', partialDays: md.size, needDays: need }; }
+  else { const b = monthBill(asset.id, pm0, m0); if (b) month = { month: pm0.slice(0, 7), kwh: b.kwh, source: 'bill', billPeriod: [b.periodStart, b.periodEnd], ...(b.pending ? { pending: true } : {}) }; else if (md.size) month = { month: pm0.slice(0, 7), kwh: [...md.values()].reduce((s, v) => s + v, 0), source: 'ami', partialDays: md.size, needDays: need }; }
   // 前年
   const py = Number(today.slice(0, 4)) - 1; const ys = `${py}-01-01`; const ye = `${py + 1}-01-01`;
   const yb = billShare(asset.id, ys, ye); const yd = dailyMap(asset.id, ys, ye); const ydays = days(ys, ye);
   let year = null;
-  if (yb && yb.coveredDays >= yd.size) year = { year: py, kwh: yb.kwh, source: 'bill', ...(yb.coveredDays < ydays ? { partialDays: yb.coveredDays, needDays: ydays } : {}) };
+  if (yb && yb.coveredDays >= yd.size) year = { year: py, kwh: yb.kwh, source: 'bill', ...(yb.pending ? { pending: true } : {}), ...(yb.coveredDays < ydays ? { partialDays: yb.coveredDays, needDays: ydays } : {}) };
   else if (yd.size) year = { year: py, kwh: [...yd.values()].reduce((s, v) => s + v, 0), source: 'ami', ...(yd.size < ydays ? { partialDays: yd.size, needDays: ydays } : {}) };
   return { day, month, year };
 }
@@ -83,6 +87,7 @@ function combine(parts, k) {
   const same = have.filter((p) => TAG[k](p[k]) === target).map((p) => p[k]);
   const of = parts.filter((p) => inService(p.a, YM[k](target))).length;
   const out = { ...same[0], kwh: same.reduce((s, v) => s + v.kwh, 0), source: [...new Set(same.map((v) => v.source))].join('+'), accounts: same.length, of };
+  if (same.some((v) => v.pending)) out.pending = true;
   if (same.length > 1) delete out.billPeriod;
   return out;
 }
@@ -109,8 +114,8 @@ export function publicUsage(hid, today) {
   if (!o) throw notFound('院所');
   const s = usageSummary({ orgId: o.id, today });
   const pick = (x, keys) => (x ? Object.fromEntries(keys.filter((k) => x[k] !== undefined).map((k) => [k, x[k]])) : null);
-  return { today: s.today, day: pick(s.day, ['date', 'kwh', 'stale']), month: pick(s.month, ['month', 'kwh', 'source', 'partialDays', 'needDays']),
-    year: pick(s.year, ['year', 'kwh', 'partialDays', 'needDays']) };
+  return { today: s.today, day: pick(s.day, ['date', 'kwh', 'stale']), month: pick(s.month, ['month', 'kwh', 'source', 'partialDays', 'needDays', 'pending']),
+    year: pick(s.year, ['year', 'kwh', 'partialDays', 'needDays', 'pending']) };
 }
 
 // ── 台電高壓智慧電表（AMI）檔案 ──

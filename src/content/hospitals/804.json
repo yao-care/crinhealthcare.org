@@ -2,7 +2,7 @@
   "name": "國軍桃園總醫院",
   "location": "桃園市龍潭區",
   "version": "v1",
-  "updated": "2026-07-26",
+  "updated": "2026-12-22",
   "liveData": false,
   "layout": "v2",
   "peakShave": true,
@@ -28,99 +28,39 @@
       "peace": {
         "perf": {
           "act": [],
-          "text": "用電 6,302,756 度 · 電力碳排 2,988 t · SEU 能源審查 1,673 台"
+          "text": "用電 14,106,400 度 · EUI 182.69 kWh/m²/年 · 全院碳排 2024→2025 ▼32% · 年節電率 113 年 1.32%"
         },
         "endur": {
-          "days": "",
-          "pct": ""
+          "days": "備援待盤點",
+          "pct": "—"
         },
         "supply": [
           {
-            "name": "市電·大坑變電所",
-            "value": "供電中",
+            "name": "市電（主）",
+            "value": "14,106,400 度/年",
             "online": true,
             "esg": "grey",
-            "pct": "22.8KV 雙迴路 → 急重症大樓",
+            "pct": "",
             "react": "",
             "autonomous": false,
             "warn": false
           },
           {
-            "name": "市電·太平變電所",
-            "value": "供電中",
-            "online": true,
-            "esg": "grey",
-            "pct": "11.4KV 單饋線 → 醫療·綜合大樓",
+            "name": "太陽能 PV",
+            "value": "發電量待盤點",
+            "online": false,
+            "esg": "green",
+            "pct": "",
             "react": "",
             "autonomous": false,
             "warn": false
           },
           {
-            "name": "柴油機 G1 600KW",
-            "value": "待命",
+            "name": "備用發電機",
+            "value": "柴油·測試運轉",
             "online": false,
             "esg": "amber",
-            "pct": "醫裝380V/空調460V · 24.5h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G2 600KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "醫裝380V/空調460V · 24.5h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G3 750KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "插座110/220V · 82.6h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G4 750KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "插座110/220V · 82.6h",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G5 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "急重症大樓 · 25h(關空調40h)",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G6 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "急重症大樓 · 25h(關空調40h)",
-            "react": "",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "UPS 不斷電",
-            "value": "待命",
-            "online": false,
-            "esg": "blue",
-            "pct": "急重1000KVA·30分",
+            "pct": "",
             "react": "",
             "autonomous": false,
             "warn": false
@@ -147,13 +87,13 @@
             "warn": false
           }
         ],
-        "supplySum": "",
+        "supplySum": "年 14,106,400 度 · 契約 2,430 kW",
         "store": [
           {
-            "name": "備援電力（柴油發電機 ×6）",
-            "cap": "5,700 kW · 有效油量 13,085 L",
-            "pct": 95,
-            "days": "24.5–82.6 h",
+            "name": "備援電力",
+            "cap": "緊急發電機·柴油（容量待盤點）",
+            "pct": 0,
+            "days": "待盤點",
             "state": "",
             "warn": false,
             "critical": false
@@ -247,118 +187,48 @@
           }
         ],
         "use": {
-          "headline": "",
-          "sub": "SEU 電力 10 系統（天然氣鍋爐／污水另列）",
+          "headline": "14,106,400 度/年",
+          "sub": "電力 CO₂ 分佈（總用電 CO₂ 6,941 t · 空調 2,510 RT 為最大宗） · 含院內租用單位 2,406,927 度",
           "blocks": [
             {
-              "name": "空調",
-              "pctOfTotal": "53%",
-              "lastYear": "",
-              "current": "3,739,418",
-              "unit": "kWh",
+              "name": "空調系統",
+              "pctOfTotal": "",
+              "current": "82%",
+              "unit": "",
               "daily": [],
               "lastYearDaily": [],
               "critical": false,
               "color": "primary"
             },
             {
-              "name": "資訊設備",
-              "pctOfTotal": "16%",
-              "lastYear": "",
-              "current": "1,101,591",
-              "unit": "kWh",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-4"
-            },
-            {
-              "name": "醫療設備",
-              "pctOfTotal": "12%",
-              "lastYear": "",
-              "current": "887,419",
-              "unit": "kWh",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-5"
-            },
-            {
-              "name": "熱泵",
-              "pctOfTotal": "6%",
-              "lastYear": "",
-              "current": "451,572",
-              "unit": "kWh",
+              "name": "照明系統",
+              "pctOfTotal": "",
+              "current": "7%",
+              "unit": "",
               "daily": [],
               "lastYearDaily": [],
               "critical": false,
               "color": "energy"
             },
             {
-              "name": "照明",
-              "pctOfTotal": "5%",
-              "lastYear": "",
-              "current": "346,572",
-              "unit": "kWh",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "accent"
-            },
-            {
-              "name": "其餘雜項",
-              "pctOfTotal": "2%",
-              "lastYear": "",
-              "current": "140,641",
-              "unit": "kWh",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "text-secondary"
-            },
-            {
-              "name": "電梯",
-              "pctOfTotal": "1%",
-              "lastYear": "",
-              "current": "77,259",
-              "unit": "kWh",
+              "name": "事務設備",
+              "pctOfTotal": "",
+              "current": "6%",
+              "unit": "",
               "daily": [],
               "lastYearDaily": [],
               "critical": false,
               "color": "chart-4"
             },
             {
-              "name": "車輛",
-              "pctOfTotal": "1%",
-              "lastYear": "",
-              "current": "39,513",
-              "unit": "kWh",
+              "name": "電梯/冷凍/其他",
+              "pctOfTotal": "",
+              "current": "5%",
+              "unit": "",
               "daily": [],
               "lastYearDaily": [],
               "critical": false,
-              "color": "text-secondary"
-            },
-            {
-              "name": "抽排風",
-              "pctOfTotal": "0%",
-              "lastYear": "",
-              "current": "32,193",
-              "unit": "kWh",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-4"
-            },
-            {
-              "name": "消防",
-              "pctOfTotal": "0%",
-              "lastYear": "",
-              "current": "25,101",
-              "unit": "kWh",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "text-secondary"
+              "color": "chart-5"
             }
           ]
         }
@@ -375,92 +245,32 @@
         },
         "supply": [
           {
-            "name": "市電·大坑變電所",
-            "value": "中斷",
+            "name": "市電（主）",
+            "value": "待盤點",
             "online": false,
             "esg": "grey",
             "pct": "",
-            "react": "22.8KV 雙迴路 → 急重症大樓",
-            "autonomous": false,
-            "warn": true
-          },
-          {
-            "name": "市電·太平變電所",
-            "value": "中斷",
-            "online": false,
-            "esg": "grey",
-            "pct": "",
-            "react": "11.4KV 單饋線 → 醫療·綜合大樓",
-            "autonomous": false,
-            "warn": true
-          },
-          {
-            "name": "柴油機 G1 600KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "醫裝380V/空調460V · 24.5h",
+            "react": "",
             "autonomous": false,
             "warn": false
           },
           {
-            "name": "柴油機 G2 600KW",
-            "value": "待命",
+            "name": "備用發電機",
+            "value": "待盤點",
             "online": false,
             "esg": "amber",
             "pct": "",
-            "react": "醫裝380V/空調460V · 24.5h",
+            "react": "",
             "autonomous": false,
             "warn": false
           },
           {
-            "name": "柴油機 G3 750KW",
-            "value": "待命",
+            "name": "太陽能 PV",
+            "value": "待盤點",
             "online": false,
-            "esg": "amber",
+            "esg": "green",
             "pct": "",
-            "react": "插座110/220V · 82.6h",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G4 750KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "插座110/220V · 82.6h",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G5 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "急重症大樓 · 25h(關空調40h)",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "柴油機 G6 1500KW",
-            "value": "待命",
-            "online": false,
-            "esg": "amber",
-            "pct": "",
-            "react": "急重症大樓 · 25h(關空調40h)",
-            "autonomous": false,
-            "warn": false
-          },
-          {
-            "name": "UPS 不斷電",
-            "value": "待命",
-            "online": false,
-            "esg": "blue",
-            "pct": "",
-            "react": "1000KVA·30分",
+            "react": "",
             "autonomous": false,
             "warn": false
           },
@@ -489,10 +299,10 @@
         "supplySum": "",
         "store": [
           {
-            "name": "備援電力（柴油發電機 ×6）",
-            "cap": "5,700 kW · 有效油量 13,085 L",
-            "pct": 95,
-            "days": "24.5–82.6 h",
+            "name": "備援電力",
+            "cap": "待盤點",
+            "pct": 0,
+            "days": "待盤點",
             "state": "",
             "warn": false,
             "critical": false
@@ -1481,34 +1291,6 @@
       },
       "devices": [
         {
-          "name": "冰水主機 CH-3",
-          "system": "空調",
-          "loc": "南機房(180RT)",
-          "status": "改善優先汰換",
-          "manager": "",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "區域水泵",
-          "system": "空調",
-          "loc": "",
-          "status": "",
-          "manager": "",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "不斷電系統 UPS",
-          "system": "備援電力",
-          "loc": "急重症大樓",
-          "status": "",
-          "manager": "",
-          "contact": "",
-          "vendor": "",
-          "reading": "1000KVA · 維持約 30 分鐘"
-        },
-        {
           "name": "B1 固定電源點 ×4",
           "system": "收治場所",
           "loc": "檢傷區·重傷區·護理站·輕傷區 前緣",
@@ -1738,90 +1520,6 @@
           "manager": "",
           "contact": "",
           "vendor": ""
-        },
-        {
-          "name": "大坑變電所 22.8KV（雙迴路）",
-          "system": "受電",
-          "loc": "總院",
-          "status": "",
-          "reading": "急重症責任分界點 · 雙迴路"
-        },
-        {
-          "name": "太平變電所 11.4KV（單饋線）",
-          "system": "受電",
-          "loc": "總院",
-          "status": "",
-          "reading": "既有責任分界點 · 單饋線"
-        },
-        {
-          "name": "柴油發電機 G1 600KW",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓（380V醫裝／460V空調）",
-          "status": "",
-          "reading": "油槽有效 2,375 L(95%，與 G2 共用) · 約供電 24.5 h"
-        },
-        {
-          "name": "柴油發電機 G2 600KW",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓（380V醫裝／460V空調）",
-          "status": "",
-          "reading": "油槽有效 2,375 L(95%，與 G1 共用) · 約供電 24.5 h"
-        },
-        {
-          "name": "柴油發電機 G3 750KW",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓（110/220V 插座用電）",
-          "status": "",
-          "reading": "油槽有效 1,710 L(95%，與 G4 共用) · 約供電 82.6 h"
-        },
-        {
-          "name": "柴油發電機 G4 750KW",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓（110/220V 插座用電）",
-          "status": "",
-          "reading": "油槽有效 1,710 L(95%，與 G3 共用) · 約供電 82.6 h"
-        },
-        {
-          "name": "柴油發電機 G5 1500KW",
-          "system": "備援電力",
-          "loc": "急重症大樓",
-          "status": "",
-          "reading": "機房 1,800 L(95%) + 地下 7,200 L(80%，與 G6 共用) · 約供電 25 h（關空調約 40 h）"
-        },
-        {
-          "name": "柴油發電機 G6 1500KW",
-          "system": "備援電力",
-          "loc": "急重症大樓",
-          "status": "",
-          "reading": "機房 1,800 L(95%) + 地下 7,200 L(80%，與 G5 共用) · 約供電 25 h（關空調約 40 h）"
-        },
-        {
-          "name": "UPS 不斷電系統",
-          "system": "備援電力",
-          "loc": "醫療·綜合大樓",
-          "status": "",
-          "reading": "2F 40KVA · 1F 30KVA · B1F 50KVA · 維持約 30 分鐘"
-        },
-        {
-          "name": "醫療大樓 蓄水",
-          "system": "供水",
-          "loc": "",
-          "status": "",
-          "reading": "RF地下 175 t + RF自來水 289 t + RF暫存 87 t + 水塔(15 t×3 + 27 t) · 140 度/日推估 約 90 h"
-        },
-        {
-          "name": "綜合大樓 蓄水",
-          "system": "供水",
-          "loc": "",
-          "status": "",
-          "reading": "RF地下 82.5 t + RF水塔 10 t(5 t×2) · 40 度/日推估 約 50 h"
-        },
-        {
-          "name": "急重症大樓 蓄水",
-          "system": "供水",
-          "loc": "",
-          "status": "",
-          "reading": "RF自來水池 200 t + B1地下 100 t + B1自來水 322 t · 160 度/日推估 約 80 h"
         }
       ]
     },
@@ -2359,5 +2057,6 @@
         }
       ]
     }
-  }
+  },
+  "usageApi": "804"
 }

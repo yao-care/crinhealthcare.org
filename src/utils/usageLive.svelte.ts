@@ -8,8 +8,8 @@ const FETCH_TIMEOUT_MS = 5000;
 export interface UsageData {
   today: string;
   day: { date: string; kwh: number; stale?: boolean } | null;
-  month: { month: string; kwh: number } | null;
-  year: { year: number; kwh: number } | null;
+  month: { month: string; kwh: number; pending?: boolean } | null;
+  year: { year: number; kwh: number; pending?: boolean } | null;
 }
 export type UsageStatus = 'loading' | 'live' | 'fail';
 export interface UsagePoller { readonly status: UsageStatus; readonly data: UsageData | null; start(): () => void; }
@@ -44,7 +44,7 @@ const kwh = (v: number) => `${Math.round(v).toLocaleString('zh-TW')} 度`;
 export function usageText(d: UsageData | null): string {
   if (!d) return '';
   const day = d.day ? `${d.day.stale ? `${Number(d.day.date.slice(5, 7))}/${Number(d.day.date.slice(8, 10))}` : '前日'} ${kwh(d.day.kwh)}` : '前日 —';
-  const month = d.month ? `上月 ${kwh(d.month.kwh)}` : '上月 —';
-  const year = d.year ? `去年 ${kwh(d.year.kwh)}` : '去年 —';
+  const month = d.month ? `上月 ${kwh(d.month.kwh)}${d.month.pending ? '（未核定）' : ''}` : '上月 —';
+  const year = d.year ? `去年 ${kwh(d.year.kwh)}${d.year.pending ? '（未核定）' : ''}` : '去年 —';
   return [day, month, year].join(' · ');
 }

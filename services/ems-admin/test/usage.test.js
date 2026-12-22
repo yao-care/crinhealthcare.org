@@ -106,3 +106,13 @@ test('AMI 匯入：不完整的一天不入帳', () => {
   assert.deepEqual(r.partial, ['2026-11-18（40/96）']);
   assert.equal(U.usageSummary({ assetId: a, today: '2026-11-19' }).day.date, '2026-11-17');
 });
+
+test('前年：全年值與逐月帳單併存時只採全年值；未檢核的上月標 pending', () => {
+  const a = mkAcct('全年＋逐月併存');
+  O.addObservation(ctx, { assetId: a, metricCode: 'elec_purchased_kwh', periodStart: '2025-01-01', periodEnd: '2026-01-01', rawValue: 1200, rawUnit: 'kWh', sourceRecordKey: 'yy' }, { method: 'import' });
+  for (const [f, t] of [['2025-01-01', '2025-02-01'], ['2025-02-01', '2025-03-01'], ['2026-10-01', '2026-11-01']]) O.addObservation(ctx, { assetId: a, metricCode: 'elec_purchased_kwh', periodStart: f, periodEnd: t, rawValue: 100, rawUnit: 'kWh', sourceRecordKey: f }, { method: 'import' });
+  const s = U.usageSummary({ assetId: a, today: '2026-11-19' });
+  assert.equal(s.year.kwh, 1200);
+  assert.equal(s.month.kwh, 100);
+  assert.equal(s.month.pending, true);
+});

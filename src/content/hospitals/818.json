@@ -2,7 +2,7 @@
   "name": "三軍總醫院北投分院",
   "location": "臺北市北投區",
   "version": "v1",
-  "updated": "2026-06-05",
+  "updated": "2026-12-22",
   "liveData": false,
   "layout": "v2",
   "scenarios": [
@@ -23,7 +23,7 @@
       "peace": {
         "perf": {
           "act": [],
-          "text": "能源資料待提供"
+          "text": "用電 4,465,876 度"
         },
         "endur": {
           "days": "待盤點",
@@ -32,7 +32,7 @@
         "supply": [
           {
             "name": "市電（主）",
-            "value": "待盤點",
+            "value": "4,465,876 度/年（2025）",
             "online": false,
             "esg": "grey",
             "pct": "",
@@ -61,7 +61,7 @@
             "warn": false
           }
         ],
-        "supplySum": "待盤點",
+        "supplySum": "2025 年 4,465,876 度",
         "store": [
           {
             "name": "備援電力",
@@ -74,8 +74,8 @@
           }
         ],
         "use": {
-          "headline": "待盤點",
-          "sub": "能源資料待提供",
+          "headline": "4,465,876 度/年",
+          "sub": "2025 年外購電力 · 分項待盤點",
           "blocks": [
             {
               "name": "空調系統",
@@ -594,7 +594,7 @@
     },
     "criticalFloors": [],
     "carbon": {
-      "title": "碳盤查",
+      "title": "碳盤查與用電",
       "cols": [
         "項目",
         "數值"
@@ -607,12 +607,25 @@
           ]
         },
         {
-          "label": "用電／用水",
+          "label": "外購電力 2025",
+          "cells": [
+            "4,465,876 度"
+          ]
+        },
+        {
+          "label": "外購電力 2026 年 1–8 月（院本部，未核定）",
+          "cells": [
+            "2,905,100 度"
+          ]
+        },
+        {
+          "label": "用水",
           "cells": [
             "待提供"
           ]
         }
       ]
     }
-  }
+  },
+  "usageApi": "818"
 }
