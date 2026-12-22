@@ -41,7 +41,7 @@
         },
         "supply": [
           {
-            "name": "市電·大坑變電所",
+            "name": "市電 1",
             "value": "供電中",
             "online": true,
             "esg": "grey",
@@ -51,7 +51,7 @@
             "warn": false
           },
           {
-            "name": "市電·太平變電所",
+            "name": "市電 2",
             "value": "供電中",
             "online": true,
             "esg": "grey",
@@ -319,7 +319,7 @@
         },
         "supply": [
           {
-            "name": "市電·大坑變電所",
+            "name": "市電 1",
             "value": "中斷",
             "online": false,
             "esg": "grey",
@@ -329,7 +329,7 @@
             "warn": true
           },
           {
-            "name": "市電·太平變電所",
+            "name": "市電 2",
             "value": "中斷",
             "online": false,
             "esg": "grey",
@@ -480,7 +480,7 @@
           "sub": "",
           "blocks": [
             {
-              "name": "B1 地下收治場所",
+              "name": "戰時收治與用電配置",
               "pctOfTotal": "",
               "lastYear": "",
               "current": "",
@@ -488,241 +488,12 @@
               "daily": [],
               "lastYearDaily": [],
               "critical": false,
-              "color": "primary",
+              "color": "chart-1",
               "items": [
-                "開設 15 分鐘（1110–1125）",
-                "重13／中8／輕33 共 54 床",
-                "固定電源點 ×4",
-                "動線：檢傷→重傷(X光)→護理站→中傷→輕傷",
-                "血品即捐即用 5 分（1125–1130）",
-                "演練 7/15–7/21 · 正式操演 7/22"
-              ]
-            },
-            {
-              "name": "指揮中心",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-4",
-              "items": [
-                "任務：指管 · 災情 · 調度 · 資源 · 對外聯繫",
-                "電腦×2 · 電話×2 · 對講機×2",
-                "大螢幕×1 · 白板×1",
-                "長桌×3 · 椅×6",
-                "插座×7 · 延長線×2"
-              ]
-            },
-            {
-              "name": "麻深儀",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-5",
-              "items": [
-                "自備電池 · 可用 6 小時",
-                "充電需求 5V 2A（10 W）"
-              ]
-            },
-            {
-              "name": "衛材補給點 ×2",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-5",
-              "items": [
-                "人員：衛補人員×2",
-                "任務：衛材補充 · 耗材管理 · 補給支援",
-                "衛藥材補給架×2 · 相關衛材"
-              ]
-            },
-            {
-              "name": "移動式X光區",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": true,
-              "color": "alert",
-              "items": [
-                "人員：放射師×1",
-                "床邊影像 · 即時傳輸 · 減少搬運風險",
-                "移動式X光機×1 · 鉛屏×1",
-                "無線網路HIS網點×1 · 插座×2"
-              ]
-            },
-            {
-              "name": "護理站",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-4",
-              "items": [
-                "任務：醫囑 · 病歷 · 急救設備 · 護理人力",
-                "急救車(電擊器)×1",
-                "電腦×1 · 印表機×1 · 電話×1 · 對講機×1",
-                "長桌×1 · 椅×2 · 插座×4 · 延長線×2"
-              ]
-            },
-            {
-              "name": "中傷區 8床",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-4",
-              "items": [
-                "收治：生命徵象穩定 · 需進一步治療",
-                "人員：醫師×1 · 護理師×1",
-                "病床×8 · 點滴架×8",
-                "氧氣鋼瓶×8 · 管路(面罩)×8",
-                "生理監視器(FRSD)×1 · 護理工作車×1 · 換藥車×1",
-                "插座×2"
-              ]
-            },
-            {
-              "name": "輕傷區 33床",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "text-secondary",
-              "items": [
-                "收治：包紮 · 換藥 · 觀察 · 離院評估",
-                "人員：護理師×1",
-                "擔架床×33 · 換藥車×1 · 插座×2",
-                "重點：避免重症資源遭輕症占用"
-              ]
-            },
-            {
-              "name": "重傷區 13床",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": true,
-              "color": "alert",
-              "items": [
-                "收治：生命徵象不穩定 · 需立即處置",
-                "人員：外科醫師×1 · 加護病房護理師×1",
-                "病床×13 · 點滴架×13",
-                "氧氣鋼瓶×13 · 管路(面罩)×13",
-                "生理監視器×2 · 急救車(電擊器)×1",
-                "護理工作車×1 · 換藥車×1",
-                "插座×2 · 延長線×3 · 穩定後轉OR/ICU"
-              ]
-            },
-            {
-              "name": "檢傷分類區",
-              "pctOfTotal": "",
-              "lastYear": "",
-              "current": "",
-              "unit": "",
-              "daily": [],
-              "lastYearDaily": [],
-              "critical": false,
-              "color": "chart-4",
-              "items": [
-                "人員：急診醫師×1 · 急診護理師×1",
-                "任務：接收 · 檢傷分類 · 登錄 · 分流",
-                "生理監視器(FRSD)×1 · 野戰醫療病床(FRSD)×1",
-                "血糖機 · 耳溫槍 · 眼耳鏡 各×1",
-                "擔架×5 · 衛材架×1 · 電腦＋護理工作車×1",
-                "電話×1 · 對講機×1 · 插座×2 · 延長線×1"
-              ]
-            },
-            {
-              "name": "照明桅杆",
-              "color": "energy",
-              "items": [
-                "任務：夜間場地 · 動線 · 工作面照明",
-                "配置：伸縮式照明桅杆 · 場地周邊布設",
-                "供電：行動儲電櫃／發電機",
-                "功率：每支 100 W（數量待盤點）"
+                "配置內容不對外公開"
               ]
             }
-          ],
-          "map": {
-            "title": "🗺 B1 開設配置圖（急重症大樓 地下停車場）",
-            "legend": "★ 固定電源點 ×4",
-            "boxes": [
-              {
-                "label": "衛材補給點",
-                "kind": "facility",
-                "star": false
-              },
-              {
-                "label": "輕傷區 擔架床33床",
-                "kind": "zone",
-                "star": true
-              },
-              {
-                "label": "中傷區 病床8床",
-                "kind": "zone",
-                "star": false
-              },
-              {
-                "label": "護理站",
-                "kind": "zone",
-                "star": true
-              },
-              {
-                "label": "重傷區 病床13床",
-                "kind": "zone",
-                "star": true
-              },
-              {
-                "label": "檢傷區",
-                "kind": "zone",
-                "star": true
-              },
-              {
-                "label": "移動式X光機",
-                "kind": "facility",
-                "star": false
-              },
-              {
-                "label": "救護車迴轉道",
-                "kind": "road",
-                "star": false
-              },
-              {
-                "label": "指揮中心",
-                "kind": "command",
-                "star": false
-              },
-              {
-                "label": "救護車進出車道",
-                "kind": "road",
-                "star": false
-              }
-            ]
-          }
+          ]
         }
       },
       "devices": [
@@ -755,210 +526,10 @@
           "reading": ""
         },
         {
-          "name": "B1 固定電源點 ×4",
-          "system": "收治場所",
-          "loc": "檢傷區·重傷區·護理站·輕傷區 前緣",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "電腦×2 · 電話×2 · 對講機×2 · 大螢幕×1",
-          "system": "指揮中心",
-          "loc": "急重症大樓B1 指揮中心",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "通資組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "插座×7 · 延長線×2",
-          "system": "指揮中心",
-          "loc": "急重症大樓B1 指揮中心",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "行政組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "生理監視器(FRSD)×1",
-          "system": "檢傷分類區",
-          "loc": "急重症大樓B1 檢傷分類區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "衛保室",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "野戰醫療病床(FRSD)×1",
-          "system": "檢傷分類區",
-          "loc": "急重症大樓B1 檢傷分類區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "衛保室",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "電腦＋護理工作車×1",
-          "system": "檢傷分類區",
-          "loc": "急重症大樓B1 檢傷分類區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "護理部",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "電話×1 · 對講機×1",
-          "system": "檢傷分類區",
-          "loc": "急重症大樓B1 檢傷分類區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "資管組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "插座×2 · 延長線×1",
-          "system": "檢傷分類區",
-          "loc": "急重症大樓B1 檢傷分類區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "行政組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "生理監視器×2",
-          "system": "重傷區",
-          "loc": "急重症大樓B1 重傷區(13床)",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "護理部",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "急救車(電擊器)×1",
-          "system": "重傷區",
-          "loc": "急重症大樓B1 重傷區(13床)",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "護理部",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "插座×2 · 延長線×3",
-          "system": "重傷區",
-          "loc": "急重症大樓B1 重傷區(13床)",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "行政組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "移動式X光機×1",
-          "system": "移動式X光區",
-          "loc": "急重症大樓B1 移動式X光機置放區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "放射科",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "無線網路HIS網點×1",
-          "system": "移動式X光區",
-          "loc": "急重症大樓B1 移動式X光機置放區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "資管組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "插座×2",
-          "system": "移動式X光區",
-          "loc": "急重症大樓B1 移動式X光機置放區",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "行政組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "急救車(含電擊器)×1",
-          "system": "護理站",
-          "loc": "急重症大樓B1 護理站",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "護理部",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "電腦×1 · 印表機×1 · 電話×1 · 對講機×1",
-          "system": "護理站",
-          "loc": "急重症大樓B1 護理站",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "資管組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "插座×4 · 延長線×2",
-          "system": "護理站",
-          "loc": "急重症大樓B1 護理站",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "行政組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "生理監視器(FRSD)×1",
-          "system": "中傷區",
-          "loc": "急重症大樓B1 中傷區(8床)",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "衛保室",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "插座×2",
-          "system": "中傷區",
-          "loc": "急重症大樓B1 中傷區(8床)",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "行政組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "插座×2",
-          "system": "輕傷區",
-          "loc": "急重症大樓B1 輕傷區(33床)",
-          "status": "戰時開設配置",
-          "reading": "",
-          "manager": "行政組",
-          "contact": "",
-          "vendor": ""
-        },
-        {
           "name": "行動儲電櫃",
           "system": "供電",
           "loc": "",
-          "status": "戰時開設配置",
+          "status": "",
           "reading": "負載 —kW·—V·—A ｜ 市電 —kW·—V·—A·—Hz·併/離網 — ｜ 電池 SOC —%·SOH —%·可放電 —Ah·溫 —℃",
           "manager": "",
           "contact": "",
@@ -969,33 +540,23 @@
           "name": "小型氫能發電機",
           "system": "供電",
           "loc": "",
-          "status": "戰時開設配置",
+          "status": "",
           "reading": "氣瓶 1 L",
           "manager": "",
           "contact": "",
           "vendor": ""
         },
         {
-          "name": "麻深儀",
-          "system": "醫療",
-          "loc": "",
-          "status": "戰時開設配置",
-          "reading": "自備電池可用 6 小時 · 充電需求 5V 2A（10 W）",
-          "manager": "",
-          "contact": "",
-          "vendor": ""
-        },
-        {
-          "name": "大坑變電所",
+          "name": "市電 1",
           "system": "受電",
-          "loc": "總院",
+          "loc": "",
           "status": "",
           "reading": ""
         },
         {
-          "name": "太平變電所",
+          "name": "市電 2",
           "system": "受電",
-          "loc": "總院",
+          "loc": "",
           "status": "",
           "reading": ""
         },
@@ -1005,27 +566,6 @@
           "loc": "",
           "status": "待命",
           "reading": ""
-        },
-        {
-          "name": "醫療大樓 蓄水",
-          "system": "供水",
-          "loc": "",
-          "status": "",
-          "reading": "RF地下 175 t + RF自來水 289 t + RF暫存 87 t + 水塔(15 t×3 + 27 t) · 140 度/日推估 約 90 h"
-        },
-        {
-          "name": "綜合大樓 蓄水",
-          "system": "供水",
-          "loc": "",
-          "status": "",
-          "reading": "RF地下 82.5 t + RF水塔 10 t(5 t×2) · 40 度/日推估 約 50 h"
-        },
-        {
-          "name": "急重症大樓 蓄水",
-          "system": "供水",
-          "loc": "",
-          "status": "",
-          "reading": "RF自來水池 200 t + B1地下 100 t + B1自來水 322 t · 160 度/日推估 約 80 h"
         }
       ]
     },
@@ -1068,9 +608,9 @@
         "store": [
           {
             "name": "蓄水池/水塔",
-            "cap": "現值 2,458 / 滿載 2,500 T",
-            "pct": 98.3,
-            "days": "3.4 天",
+            "cap": "",
+            "pct": 0,
+            "days": "",
             "state": "",
             "warn": false,
             "critical": false
@@ -1140,9 +680,9 @@
         "store": [
           {
             "name": "蓄水池/水塔",
-            "cap": "現值 2,458 / 滿載 2,500 T",
-            "pct": 98.3,
-            "days": "3.4 天",
+            "cap": "",
+            "pct": 0,
+            "days": "",
             "state": "",
             "warn": false,
             "critical": false
@@ -1403,7 +943,7 @@
           },
           {
             "name": "醫用氣體鋼瓶",
-            "cap": "氧氣鋼瓶 21 瓶（重傷13＋中傷8）",
+            "cap": "",
             "pct": 0,
             "days": "",
             "state": "",
