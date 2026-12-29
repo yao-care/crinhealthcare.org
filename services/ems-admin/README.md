@@ -245,6 +245,8 @@ HTTP_PORT=8476 JWT_SECRET=$(openssl rand -hex 16) ACCOUNTS_FILE=/tmp/ems-run/acc
 - `POST /api/hospital` `{data}` → 驗證 → 寫檔 → commit+push → `{ok,commit,unchanged}`
 - `GET /api/deploy?commit=<完整40碼sha>` → 該 commit 的部署狀態
 - `GET /healthz`
+- `GET /health.json` — 公開：平台資料庫讀不讀得到、每日備份成敗與最近成功時間（給狀態看板）
+- `GET /status.json` — 要 `Authorization: Bearer <鑰匙>`（鑰匙檔 `/root/.config/izuna/number-key`，`IZUNA_KEY_FILE` 可覆寫）：近 28 天填報院次＝每天有資料更新的院所數逐日相加，只有彙總數字（`src/board-status.js`）
 
 電力健檢填報（以下皆需登入，且只能存取自家院所）：
 

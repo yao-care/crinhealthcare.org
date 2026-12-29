@@ -14,6 +14,7 @@ import { hospitalSpec } from './spec.js';
 import { handleAudit } from './audit-routes.js';
 import { handleInventory } from './inventory-routes.js';
 import { handlePlatform } from './platform/routes.js';
+import { handleBoardStatus } from './board-status.js';
 
 const PUB = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MIME = {
@@ -78,6 +79,8 @@ const server = createServer(async (req, res) => {
   try {
     // ── 健康檢查 ──
     if (req.method === 'GET' && pathname === '/healthz') return json(res, 200, { ok: true, ts: Date.now() });
+    // ── 狀態看板讀的彙總數字與備份狀態（唯讀）──
+    if (handleBoardStatus({ req, res, pathname, json })) return;
     if (pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
 
     // ── 登入 ──
